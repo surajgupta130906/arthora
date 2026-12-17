@@ -1,3 +1,6 @@
+import ssl
+import certifi
+
 from logging.config import fileConfig
 
 from sqlalchemy import create_engine, pool
@@ -9,6 +12,7 @@ from app.core.migration_config import migration_settings
 from app.database.base import Base
 
 from app.modules.auth.models import User
+
 from app.modules.organizations.models import (
     Organization,
     Membership
@@ -24,7 +28,6 @@ from app.modules.budgets.models import BudgetItem
 
 
 config = context.config
-
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -42,6 +45,27 @@ database_url = URL.create(
     database=migration_settings.DB_NAME,
     query={"charset": "utf8mb4"}
 )
+
+
+connect_args = {
+    "connect_timeout": 15
+}
+
+
+if migration_settings.DB_SSL:
+
+    ssl_context = ssl.create_default_context(
+        cafile=(
+            migration_settings.DB_SSL_CA
+            or certifi.where()
+        )
+    )
+
+    ssl_context.check_hostname = True
+    ssl_context.verify_mode = ssl.CERT_REQUIRED
+    ssl_context.minimum_version = ssl.TLSVersion.TLSv1_2
+
+    connect_args["ssl"] = ssl_context
 
 
 def run_migrations_offline():
@@ -62,7 +86,8 @@ def run_migrations_online():
 
     connectable = create_engine(
         database_url,
-        poolclass=pool.NullPool
+        poolclass=pool.NullPool,
+        connect_args=connect_args
     )
 
     try:
