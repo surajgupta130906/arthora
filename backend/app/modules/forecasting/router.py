@@ -1,0 +1,126 @@
+from datetime import date
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.database.session import get_db
+
+from app.modules.finance.service import (
+    get_account_balances,
+    get_expected_payments,
+    get_budget_items,
+)
+
+from app.modules.forecasting.engine import (
+    FinancialEvent,
+    calculate_forecast,
+    simulate_payment_delay,
+)
+
+from app.modules.forecasting.schemas import (
+    DelayScenarioRequest,
+)
+
+
+router = APIRouter()
+
+
+def build_forecast_events(
+    db: Session,
+    org_id: int
+):
+
+    today = date.today()
+
+    balances = get_account_balances(
+        db,
+        org_id
+    )
+
+    opening_balance = sum(
+        balances.values(),
+        Decimal("0")
+    )
+
+    events = []
+
+    for payment in get_expected_payments(db, org_id):
+
+        if payment.status != "pending":
+            continue
+
+        events.append(
+            FinancialEvent(
+                event_id=payment.id,
+                name=payment.source_name,
+                event_date=max(
+                    today,
+                    payment.expected_date
+                ),
+                amount=payment.amount,
+                event_type="inflow",
+            )
+        )
+
+    for item in get_budget_items(db, org_id):
+
+        if item.status != "planned":
+            continue
+
+        events.append(
+            FinancialEvent(
+                event_id=-item.id,
+                name=item.name,
+                event_date=max(
+                    today,
+                    item.due_date
+                ),
+                amount=item.planned_amount,
+                event_type="outflow",
+                priority=item.priority,
+            )
+        )
+
+    return opening_balance, events
+
+
+def run_forecast(db: Session, org_id: int):
+
+    opening_balance, events = build_forecast_events(
+        db,
+        org_id
+    )
+
+    return calculate_forecast(
+        opening_balance,
+        events
+    )
+
+
+def run_delay_scenario(
+    db: Session,
+    org_id: int,
+    request: DelayScenarioRequest
+):
+
+    opening_balance, events = build_forecast_events(
+        db,
+        org_id
+    )
+
+    try:
+
+        return simulate_payment_delay(
+            opening_balance,
+            events,
+            request.payment_id,
+            request.delay_days
+        )
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )

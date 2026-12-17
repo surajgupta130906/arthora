@@ -1,0 +1,120 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.database.session import get_db
+from app.modules.organizations.models import Organization
+
+from app.modules.demo.service import DEMO_NAME
+
+from app.modules.finance.service import (
+    get_dashboard,
+    get_transactions,
+    get_expected_payments,
+    get_budget_items,
+)
+
+from app.modules.forecasting.router import (
+    run_forecast,
+    run_delay_scenario,
+)
+
+from app.modules.forecasting.schemas import (
+    DelayScenarioRequest,
+)
+
+
+router = APIRouter(
+    prefix="/api/v1/demo",
+    tags=["Demo Workspace"]
+)
+
+
+def get_demo_org(db: Session) -> Organization:
+
+    organization = db.scalar(
+        select(Organization).where(
+            Organization.name == DEMO_NAME,
+            Organization.is_active.is_(True)
+        )
+    )
+
+    if organization is None:
+
+        raise HTTPException(
+            status_code=503,
+            detail="Demo workspace unavailable"
+        )
+
+    return organization
+
+
+@router.get("/dashboard")
+def dashboard(db: Session = Depends(get_db)):
+
+    organization = get_demo_org(db)
+
+    return {
+        "demo_mode": True,
+        "organization": organization.name,
+        **get_dashboard(db, organization.id)
+    }
+
+
+@router.get("/transactions")
+def transactions(db: Session = Depends(get_db)):
+
+    organization = get_demo_org(db)
+
+    return get_transactions(
+        db,
+        organization.id
+    )
+
+
+@router.get("/expected-payments")
+def expected_payments(db: Session = Depends(get_db)):
+
+    organization = get_demo_org(db)
+
+    return get_expected_payments(
+        db,
+        organization.id
+    )
+
+
+@router.get("/budgets")
+def budgets(db: Session = Depends(get_db)):
+
+    organization = get_demo_org(db)
+
+    return get_budget_items(
+        db,
+        organization.id
+    )
+
+
+@router.get("/forecast")
+def forecast(db: Session = Depends(get_db)):
+
+    organization = get_demo_org(db)
+
+    return run_forecast(
+        db,
+        organization.id
+    )
+
+
+@router.post("/simulate-delay")
+def simulate_delay(
+    request: DelayScenarioRequest,
+    db: Session = Depends(get_db)
+):
+
+    organization = get_demo_org(db)
+
+    return run_delay_scenario(
+        db,
+        organization.id,
+        request
+    )

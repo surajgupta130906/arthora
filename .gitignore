@@ -1,0 +1,48 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# Node.js
+node_modules/
+dist/
+.vite/
+coverage/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Private financial data
+data/raw/
+data/private/
+uploads/
+backups/
+*.sql.gz
+
+# Machine learning
+*.pkl
+*.joblib
+.ipynb_checkpoints/
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+!.env.migration.example
+DB_HOST=localhost
+DB_PORT=3306
+DB_NAME=working_capital
+DB_USER=wce_migrator
+DB_PASSWORD=9973477190
