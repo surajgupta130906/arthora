@@ -1,7 +1,7 @@
 from pathlib import Path
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,7 +10,7 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 
 class Settings(BaseSettings):
 
-    APP_NAME: str = "Working Capital Engine"
+    APP_NAME: str = "Arthora"
     APP_VERSION: str = "0.1.0"
     APP_ENV: str = "development"
 
@@ -20,11 +20,24 @@ class Settings(BaseSettings):
     DB_USER: str
     DB_PASSWORD: SecretStr
 
+    DB_SSL: bool = False
+    DB_SSL_CA: str | None = None
+
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",
         extra="ignore"
     )
+
+    @model_validator(mode="after")
+    def validate_production(self):
+
+        if self.APP_ENV == "production" and not self.DB_SSL:
+            raise ValueError(
+                "Database TLS is required in production."
+            )
+
+        return self
 
 
 @lru_cache

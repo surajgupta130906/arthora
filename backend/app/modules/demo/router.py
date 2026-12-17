@@ -17,10 +17,12 @@ from app.modules.finance.service import (
 from app.modules.forecasting.router import (
     run_forecast,
     run_delay_scenario,
+    run_multiple_delay_scenario,
 )
 
 from app.modules.forecasting.schemas import (
     DelayScenarioRequest,
+    MultipleDelayScenarioRequest,
 )
 
 
@@ -114,6 +116,20 @@ def simulate_delay(
     organization = get_demo_org(db)
 
     return run_delay_scenario(
+        db,
+        organization.id,
+        request
+    )
+
+@router.post("/simulate-delays")
+def simulate_delays(
+    request: MultipleDelayScenarioRequest,
+    db: Session = Depends(get_db)
+):
+
+    organization = get_demo_org(db)
+
+    return run_multiple_delay_scenario(
         db,
         organization.id,
         request

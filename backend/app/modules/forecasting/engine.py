@@ -1,7 +1,8 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from typing import Literal
+
 
 
 @dataclass(frozen=True)
@@ -114,49 +115,74 @@ def calculate_forecast(
         "affected_obligations": affected_obligations,
         "timeline": timeline
     }
+#########
 
-
-def simulate_payment_delay(
+def simulate_multiple_payment_delays(
     opening_balance: Decimal,
     events: list[FinancialEvent],
-    payment_id: int,
-    delay_days: int
+    delays: dict[int, int]
 ) -> dict:
 
-    if delay_days < 0:
-        raise ValueError("Delay cannot be negative")
+    # Validate payment IDs and delay durations.
+    available_payments = {
+        event.event_id: event
+        for event in events
+        if event.event_type == "inflow"
+    }
+
+    for payment_id, delay_days in delays.items():
+
+        if payment_id not in available_payments:
+            raise ValueError(
+                f"Payment {payment_id} not found"
+            )
+
+        if type(delay_days) is not int:
+            raise ValueError("Delay must be an integer")
+
+        if not 0 <= delay_days <= 90:
+            raise ValueError(
+                "Delay must be between 0 and 90 days"
+            )
 
     modified_events = []
-    payment_found = False
+    delayed_payments = []
 
+    # Create an independent hypothetical schedule.
     for event in events:
 
         if (
-            event.event_id == payment_id
-            and event.event_type == "inflow"
+            event.event_type == "inflow"
+            and event.event_id in delays
         ):
 
-            payment_found = True
+            delay_days = delays[event.event_id]
+
+            revised_date = (
+                event.event_date
+                + timedelta(days=delay_days)
+            )
 
             modified_events.append(
-                FinancialEvent(
-                    event_id=event.event_id,
-                    name=event.name,
-                    event_date=(
-                        event.event_date
-                        + timedelta(days=delay_days)
-                    ),
-                    amount=event.amount,
-                    event_type=event.event_type,
-                    priority=event.priority
+                replace(
+                    event,
+                    event_date=revised_date
                 )
             )
 
+            if delay_days > 0:
+
+                delayed_payments.append({
+                    "payment_id": event.event_id,
+                    "name": event.name,
+                    "amount": event.amount,
+                    "original_date": event.event_date,
+                    "revised_date": revised_date,
+                    "delay_days": delay_days
+                })
+
         else:
             modified_events.append(event)
-
-    if not payment_found:
-        raise ValueError("Payment not found")
 
     baseline = calculate_forecast(
         opening_balance,
@@ -179,15 +205,64 @@ def simulate_payment_delay(
         if item["event_id"] not in baseline_affected
     ]
 
+    additional_funding_gap = max(
+        Decimal("0"),
+        scenario["maximum_funding_gap"]
+        - baseline["maximum_funding_gap"]
+    )
+
+    minimum_balance_reduction = max(
+        Decimal("0"),
+        baseline["minimum_balance"]
+        - scenario["minimum_balance"]
+    )
+
+    total_delayed_amount = sum(
+        (
+            item["amount"]
+            for item in delayed_payments
+        ),
+        Decimal("0")
+    )
+
+    return {
+        "delayed_payments": delayed_payments,
+
+        "total_delayed_amount": total_delayed_amount,
+
+        "baseline": baseline,
+
+        "scenario": scenario,
+
+        "additional_funding_gap": additional_funding_gap,
+
+        "minimum_balance_reduction": minimum_balance_reduction,
+
+        "newly_affected_obligations": newly_affected,
+
+        "has_shortage": (
+            scenario["maximum_funding_gap"] > 0
+        )
+    }
+
+
+def simulate_payment_delay(
+    opening_balance: Decimal,
+    events: list[FinancialEvent],
+    payment_id: int,
+    delay_days: int
+) -> dict:
+
+    # Backward compatibility with the existing API.
+
+    result = simulate_multiple_payment_delays(
+        opening_balance,
+        events,
+        {payment_id: delay_days}
+    )
+
     return {
         "payment_id": payment_id,
         "delay_days": delay_days,
-        "baseline": baseline,
-        "scenario": scenario,
-        "additional_funding_gap": max(
-            Decimal("0"),
-            scenario["maximum_funding_gap"]
-            - baseline["maximum_funding_gap"]
-        ),
-        "newly_affected_obligations": newly_affected
+        **result
     }

@@ -16,10 +16,12 @@ from app.modules.forecasting.engine import (
     FinancialEvent,
     calculate_forecast,
     simulate_payment_delay,
+    simulate_multiple_payment_delays,
 )
 
 from app.modules.forecasting.schemas import (
     DelayScenarioRequest,
+    MultipleDelayScenarioRequest,
 )
 
 
@@ -124,3 +126,35 @@ def run_delay_scenario(
             status_code=400,
             detail=str(error)
         )
+
+
+def run_multiple_delay_scenario(
+    db: Session,
+    org_id: int,
+    request: MultipleDelayScenarioRequest
+):
+
+    opening_balance, events = build_forecast_events(
+        db,
+        org_id
+    )
+
+    delays = {
+        item.payment_id: item.delay_days
+        for item in request.delays
+    }
+
+    try:
+
+        return simulate_multiple_payment_delays(
+            opening_balance,
+            events,
+            delays
+        )
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        ) from error
