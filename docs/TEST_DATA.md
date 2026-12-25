@@ -84,8 +84,8 @@ checks before editing any records. Rolling 30-day figures change as days pass.
 | D+50 | Koshi Retail | +40,000 | 70,000 |
 
 Cancelled receipts and paid/cancelled budgets must not appear in the schedule.
-The utility bill is marked recurring, but the current engine only processes
-the stored occurrence.
+The seeded utility bill is a single stored occurrence. Only new multi-month
+schedules create additional bills.
 
 ### Decision Lab scenarios
 
@@ -132,9 +132,6 @@ and make a fresh QA workspace for each destructive or incompatible scenario.
 
 | Planned feature | Acceptance test |
 | --- | --- |
-| Receipt settlement / reconciliation | Settle the 1,00,000 Ganga Retail receipt into Current account. Desired result: cash +1,00,000, pending receipts -1,00,000, projected closing unchanged. Repeating settlement must not duplicate the ledger. Partial receipt of 40,000 should leave 60,000 outstanding. |
-| Supplier bill settlement | Pay 50,000 Supplier payment from Current account. Desired result: cash -50,000, planned bills -50,000, closing projection unchanged. Payment reversal and duplicate handling must be explicit. |
-| Monthly recurrence | Utility bill is a 30,000 recurring obligation. Test generation of the next monthly occurrence once, month-end behavior and cancellation. Exact date depends on the recurrence rule chosen in development. |
 | Horizon-aware forecasts | For explicit scheduled occurrences only, D+7 balance 1,20,000, D+30 balance 50,000, D+60 balance 70,000. Recalculate when generated recurrence is enabled. |
 | Budget variance | Plan transport at 10,000 for the same period as the 17,000 actual transport expense. Expected overspend 7,000 (70%). Define the budget period when implementing. |
 | Multi-step mitigation | With the double delay, shortage reaches 90,000. Priority logic must attempt to protect wages and other critical obligations, explain the proposed changes and respect locked due dates. A separately modeled cash injection of 90,000 before D+8 would cover this schedule. Simulations must not silently change records. |
@@ -175,3 +172,23 @@ closing cash. Use the timeline to check individual movements on the same day.
 
 In the frontend directory, run `node --test tests/records-and-charts.test.mjs`
 with Node 24 for the query and forecast window tests.
+
+## Iteration 3 · Payments and monthly schedules
+
+Start with a fresh full QA workspace after migrating the local database.
+The checks below are sequential. Use the Current account for every payment.
+
+| Step | Action | Expected result |
+| --- | --- | --- |
+| 1 | In Budgets & bills choose Pay on Supplier payment, then Partial payment and ₹10,000 today | ₹60,000 cash, ₹40,000 left on the bill, ₹2,70,000 planned, ₹55,000 Inventory spending. Closing cash remains ₹70,000. |
+| 2 | Pay the remaining ₹40,000 | Cash is ₹20,000. The supplier bill leaves the schedule. Inventory now totals ₹95,000. The two linked outflows are locked. |
+| 3 | Create a new ₹500 Utilities bill with Paid status today | Cash is ₹19,500. Utilities totals ₹5,500 in the last 30 days. |
+| 4 | Receive ₹40,000 against Ganga Retail QA-PENDING-01 | Cash is ₹59,500. The invoice has ₹60,000 left. Expected receipts are ₹2,40,000. Simulations use the outstanding amount. |
+| 5 | Receive the remaining ₹60,000 | Cash is ₹1,19,500. The invoice leaves the schedule. Closing cash remains ₹69,500. |
+| 6 | Add a ₹2,000 planned monthly rent bill for three months starting 31 January 2028 | Three independent bills due on 31 January, 29 February and 31 March. Planned spending increases ₹6,000. |
+| 7 | Open transaction filters and use Tab to reach search, sort and date inputs | Each field has a single keyboard focus outline. Date fields stack on narrow screens. |
+
+Paid bills dated outside the last 30 days affect the account and ledger but
+are outside the Overview donut window. Historical payments in the QA dataset
+already have matching ledger entries. Do not manually add another transaction
+for a payment recorded through Pay or Receive.

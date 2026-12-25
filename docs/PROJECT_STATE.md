@@ -5,6 +5,49 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 3 checkpoint
+
+Branch `feature/iteration-3-settlements` builds on Iteration 2. The earlier
+development and production branches remain separate. The new Alembic revision
+is `a31c9572b4de`, following `91ba5082c733`.
+
+Stop the local API before upgrading. Check that both runtime and migration
+settings point to the local development database. From the backend directory,
+with the virtual environment active, run the following in PowerShell.
+
+```powershell
+$env:MIGRATION_TARGET = "local"
+$env:MIGRATION_DB_HOST = "127.0.0.1"
+$env:MIGRATION_DB_PORT = "3306"
+$env:MIGRATION_DB_NAME = "arthora_dev"
+$env:MIGRATION_DB_USER = "arthora_dev"
+$secret = Read-Host "Local MySQL password" -AsSecureString
+$env:MIGRATION_DB_PASSWORD = [System.Net.NetworkCredential]::new("", $secret).Password
+$env:DB_HOST = $env:MIGRATION_DB_HOST
+$env:DB_PORT = $env:MIGRATION_DB_PORT
+$env:DB_NAME = $env:MIGRATION_DB_NAME
+$env:DB_USER = $env:MIGRATION_DB_USER
+$env:DB_PASSWORD = $env:MIGRATION_DB_PASSWORD
+python -m alembic current
+python -m alembic upgrade head
+if ($LASTEXITCODE -eq 0) { python -m uvicorn app.main:app --reload }
+```
+
+Keep a local database backup before upgrading. MySQL schema changes can commit
+individually. The migration leaves historical paid and received records alone.
+Reverting the schema is blocked while linked postings exist.
+
+- Pay and Receive create one account transaction per instalment. The remaining
+  amount drives forecasts, scenarios and dashboard commitments. Unique request
+  keys and prior-balance checks guard against retries. Settled transactions and
+  their source records are locked against direct edits and deletion.
+- New monthly bills support 2–12 stored occurrences. Short months use their
+  final day and retain the original anchor for later months. Each bill is
+  independent. Historical recurring flags do not trigger extra copies.
+- Search and date controls use one focus indicator per field.
+- See TEST_DATA.md for the browser checks. Tests use SQLite. Migration SQL
+  was generated for MySQL, but a Windows MySQL run remains to be verified.
+
 ## Implemented locally
 - Recovered the tracked GitHub snapshot into a local Git repository. This is not
   the original Git history. Sanitized password values in environment examples.
@@ -31,8 +74,8 @@ not establish real-world predictive performance. The holdout also informs
 model selection, so an independent final test set is still needed.
 
 ## Remaining work
-1. Implement settlement-to-ledger reconciliation and prevent duplicate posting.
-2. Implement monthly recurrence schedules and horizon-aware forecasts.
+1. Add an audited reversal flow and matching of historical manual transactions.
+2. Add series-wide changes, rolling recurrence and horizon-specific summary totals.
 3. Complete budget variance, analytics UI, alerts and downloadable reports.
 4. Implement constrained payment prioritization and mitigation comparisons.
 5. Add durable model training/version registry, calibration, independent testing,
