@@ -23,8 +23,7 @@ const expenseCategories = ["Inventory", "Rent", "Salaries", "Electricity", "Tran
 const incomeCategories = ["Sales", "Customer receipt", "Services", "Interest", "Other income"];
 const kinds: RecordKind[] = ["accounts", "transactions", "expected-payments", "budgets"];
 function today() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
 }
 function errorMessage(error: unknown) {
   if (axios.isAxiosError(error)) {
@@ -164,6 +163,18 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
   const [version, setVersion] = useState(0);
   const [direction, setDirection] = useState(String(editing?.transaction_type ?? "inflow"));
   const [paymentStatus, setPaymentStatus] = useState("pending");
+  const [postingKey, setPostingKey] = useState("");
+  const [recurring, setRecurring] = useState(false);
+  const [partial, setPartial] = useState(false);
+  const [total, setTotal] = useState("");
+  const isBill = kind === "budgets";
+  const isReceipt = kind === "expected-payments";
+  const finalStatus = isBill ? "paid" : "received";
+  const prior = Number(editing?.settled_amount ?? 0);
+  const previousHistory = editing?.status === finalStatus && prior === 0;
+  const posting = (isBill || isReceipt) && paymentStatus === finalStatus && !previousHistory;
+  const remaining = prior > 0 ? Number(editing?.remaining_amount) : Number(total);
+  const monthsEnabled = isBill && !editing && recurring && paymentStatus === "planned";
   const [selectedCategory, setSelectedCategory] = useState("");
   const [loading, setLoading] = useState(true);
   useEffect(() => {
@@ -173,26 +184,53 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
     }).catch(e => { if (active) { setError(errorMessage(e)); setLoading(false); } });
     return () => { active = false; };
   }, [token, orgId, kind, version]);
-  function open(record: FinancialRecord | null) {
+  function open(record: FinancialRecord | null, settle = false) {
     setEditing(record); setDirection(String(record?.transaction_type ?? "inflow"));
-    setPaymentStatus(String(record?.status ?? "pending")); setSelectedCategory(String(record?.category ?? ""));
+    setPaymentStatus(settle ? finalStatus : String(record?.status ?? (isBill ? "planned" : "pending")));
+    setPostingKey(crypto.randomUUID());
+    setRecurring(record?.is_recurring === true);
+    setPartial(false);
+    setTotal(String(record?.planned_amount ?? record?.amount ?? ""));
+    window.scrollTo(0, 0);
+    setSelectedCategory(String(record?.category ?? ""));
     setError(""); setNotice(""); setShowForm(true);
   }
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError(""); setBusy(true);
     const raw = Object.fromEntries(new FormData(e.currentTarget));
-    const data: Record<string, string | number | boolean | null> = {};
+    const data: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(raw)) data[key] = typeof value === "string" ? value : "";
     for (const key of ["issued_date", "received_date", "description", "notes"]) {
       if (data[key] === "") data[key] = null;
     }
     if (kind === "transactions") data.account_id = Number(data.account_id);
-    if (kind === "expected-payments" && paymentStatus !== "received") data.received_date = null;
+    if (prior && editing) {
+      const fields = isBill ? ["name", "category", "planned_amount", "due_date", "priority", "is_recurring"] :
+        ["source_name", "source_type", "amount", "issued_date", "due_date", "expected_date", "notes"];
+      for (const field of fields) data[field] = editing[field];
+      data.status = finalStatus;
+    }
+    if (isReceipt && paymentStatus !== "received") data.received_date = null;
+    if (posting) {
+      const datePaid = data.date_paid;
+      if (isReceipt) data.received_date = datePaid;
+      data.posting = {
+        key: postingKey, account_id: Number(data.cash_account), date_paid: datePaid,
+        amount: partial ? data.instalment : String(remaining), prior_settled: prior,
+      };
+      delete data.date_paid;
+      delete data.cash_account;
+      delete data.instalment;
+    }
     try {
       const api = workspaceClient(token);
-      if (editing) await api.put(`/workspaces/${orgId}/${kind}/${editing.id}`, data);
-      else await api.post(`/workspaces/${orgId}/${kind}`, data);
-      setShowForm(false); setEditing(null); setNotice("Record saved."); setVersion(n => n+1); onChange();
+      const path = `/workspaces/${orgId}/${kind}`;
+      const saved = editing ? await api.put(`${path}/${editing.id}`, data) : await api.post(path, data);
+      const balance = Number(saved.data.remaining_amount);
+      setShowForm(false); setEditing(null);
+      setNotice(posting ? `Transaction recorded. ${balance ? currency(balance) + " outstanding." : "Fully settled."}`
+        : Number(data.months) > 1 ? `${data.months} monthly bills scheduled.` : "Record saved.");
+      setVersion(n => n+1); onChange();
     } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
   }
   async function remove(record: FinancialRecord) {
@@ -227,7 +265,8 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
     {error && <div className="ws-alert" role="alert">{error}</div>}
     {notice && <div className="ws-notice" role="status">{notice}</div>}
     {showForm && <section className="panel ws-card">
-      <h2>{editing ? "Edit" : "Add"} {title}</h2>
+      <h2>{posting ? isBill ? "Pay bill" : "Record receipt" : editing ? "Edit " + title : "Add " + title}</h2>
+      {prior > 0 && <p>{String(editing?.name ?? editing?.source_name)} · {currency(prior)} already recorded</p>}
       <form key={String(editing?.id ?? "new")} className="ws-form" onSubmit={save}>
         {kind === "accounts" && <>
           <label>Account name<input name="name" defaultValue={value("name")} placeholder="Current account" required /></label>
@@ -255,44 +294,78 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
           <label>Transaction date<input name="transaction_date" type="date" max={today()} defaultValue={value("transaction_date",today())} required /></label>
           <label>Note (optional)<input name="description" maxLength={500} defaultValue={value("description")} /></label>
         </>}
-        {kind === "expected-payments" && <>
+        {isReceipt && !prior && <>
           <label>Customer or source<input name="source_name" defaultValue={value("source_name")} placeholder="e.g. Gupta Traders" required maxLength={150}/></label>
           <label>Payment type<select name="source_type" defaultValue={value("source_type","invoice")}>
             {!["invoice","milestone","other"].includes(value("source_type","invoice")) && <option>{value("source_type")}</option>}
             <option value="invoice">Invoice</option><option value="milestone">Milestone</option><option value="other">Other</option>
           </select></label>
-          <label>Amount (₹)<input name="amount" type="number" min="0.01" step="0.01" defaultValue={value("amount")} required /></label>
+          <label>Amount (₹)<input name="amount" type="number" min="0.01" step="0.01" value={total} onChange={e => setTotal(e.target.value)} required /></label>
           <label>Issue date (optional)<input name="issued_date" type="date" defaultValue={value("issued_date")} /></label>
           <label>Due date<input name="due_date" type="date" defaultValue={value("due_date",today())} required /></label>
           <label>Expected receipt date<input name="expected_date" type="date" defaultValue={value("expected_date",today())} required /></label>
           <label>Status<select name="status" value={paymentStatus} onChange={e => setPaymentStatus(e.target.value)}>
             <option value="pending">Pending</option><option value="received">Received</option><option value="cancelled">Cancelled</option></select></label>
-          {paymentStatus === "received" && <label>Actual receipt date<input name="received_date" type="date" max={today()} defaultValue={value("received_date",today())} required /></label>}
+          {previousHistory && paymentStatus === "received" && <label>Actual receipt date<input name="received_date" type="date" max={today()} defaultValue={value("received_date",today())} required /></label>}
           <label>Note (optional)<input name="notes" maxLength={500} defaultValue={value("notes")} /></label>
-          <p className="ws-help">Marking received updates the payment record. Record the actual bank inflow separately until settlement linking is available.</p>
         </>}
-        {kind === "budgets" && <>
+        {isBill && !prior && <>
           <label>Bill or budget name<input name="name" defaultValue={value("name")} required maxLength={150}/></label>
           <label>Category<input name="category" list="ws-budget-categories" defaultValue={value("category")} required maxLength={100}/>
             <datalist id="ws-budget-categories">{expenseCategories.map(c => <option key={c} value={c}/>)}</datalist></label>
-          <label>Amount (₹)<input name="planned_amount" type="number" min="0.01" step="0.01" defaultValue={value("planned_amount")} required /></label>
+          <label>Amount (₹)<input name="planned_amount" type="number" min="0.01" step="0.01" value={total} onChange={e => setTotal(e.target.value)} required /></label>
           <label>Due date<input name="due_date" type="date" defaultValue={value("due_date",today())} required /></label>
           <label>Priority<select name="priority" defaultValue={value("priority","normal")}>
             {["normal","high","critical","optional"].map(p => <option key={p}>{p}</option>)}</select></label>
-          <label>Recurring flag<select name="is_recurring" defaultValue={value("is_recurring","false")}><option value="false">No</option><option value="true">Yes</option></select></label>
-          <label>Status<select name="status" defaultValue={value("status","planned")}><option value="planned">Planned</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option></select></label>
+          <label>Schedule<select name="is_recurring" value={String(recurring)} onChange={e => setRecurring(e.target.value === "true")}>
+            <option value="false">One-time</option><option value="true" disabled={!!editing && !editing.is_recurring || paymentStatus !== "planned" && !editing}>Monthly</option></select></label>
+          <label>Status<select name="status" value={paymentStatus} onChange={e => {
+            setPaymentStatus(e.target.value);
+            if (!editing && e.target.value !== "planned") setRecurring(false);
+          }}><option value="planned">Planned</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option></select></label>
+          {monthsEnabled && <>
+            <label>Monthly bills (including this one)<input type="number" name="months" min="2" max="12" step="1" required defaultValue="3"/></label>
+            <p className="ws-help">Each month gets its own bill. You can pay or edit each one separately.</p>
+          </>}
         </>}
-        <div className="ws-form-actions"><button className="ws-primary" disabled={busy}>Save {title}</button>
+        {previousHistory && <p className="ws-help">Historical record. Changes here do not move money or modify past transactions.</p>}
+        {posting && <fieldset className="posting-box">
+          <legend>{isBill ? "Payment details" : "Receipt details"}</legend>
+          <div className="ws-form">
+            <label>{isBill ? "Pay from" : "Deposit into"}<select name="cash_account" required defaultValue="">
+              <option value="" disabled>Choose account</option>
+              {activeAccounts.map(a => <option key={String(a.id)} value={String(a.id)}>{String(a.name)}</option>)}
+            </select></label>
+            <label>{isBill ? "Payment date" : "Actual receipt date"}<input type="date" name="date_paid" required max={today()} defaultValue={today()}/></label>
+            <label>Amount to record<select value={partial ? "part" : "full"} onChange={e => setPartial(e.target.value === "part")}>
+              <option value="full">Full balance · {currency(remaining || 0)}</option>
+              <option value="part">Partial payment</option>
+            </select></label>
+            {partial && <label>Instalment (₹)<input type="number" name="instalment" required min="0.01" step="0.01" max={remaining}/></label>}
+          </div>
+          {!activeAccounts.length ? <p className="ws-help">Create an active cash account first. <button type="button" className="ws-link" onClick={() => onNavigate("accounts")}>Open cash accounts</button></p> :
+            <p className="ws-help">Saving creates one linked {isBill ? "expense" : "inflow"}. Check the account and amount before saving. Linked entries are locked.</p>}
+        </fieldset>}
+        <div className="ws-form-actions"><button className="ws-primary" disabled={busy || (posting && !activeAccounts.length)}>{posting ? isBill ? "Record payment" : "Record receipt" : "Save " + title}</button>
           <button type="button" className="ws-secondary" onClick={() => setShowForm(false)}>Cancel</button></div>
       </form>
     </section>}
     {loading ? <p>Loading…</p> : !records.length ? <p className="ws-help">No records yet. Add your first {title} above.</p> :
       <RecordList preset={preset} kind={kind} records={kind === "transactions" ? records.map(r => ({
         ...r, account_name: accounts.find(a => a.id === r.account_id)?.name ?? null,
-      })) : records} actions={r => <>
-        <button className="ws-link" onClick={() => open(r)}>Edit</button>
-        <button className="ws-link" disabled={busy} onClick={() => remove(r)}>Delete</button>
-      </>}/>}
+      })) : records} actions={r => {
+        if (r.payment_id || r.budget_id) return <span className="ws-help">Linked transaction</span>;
+        const linked = Number(r.settled_amount) > 0;
+        if (linked && r.status === finalStatus) return <span className="ws-help">Settled</span>;
+        const payable = (isBill && r.status === "planned") || (isReceipt && r.status === "pending");
+        return <>
+          {payable && <button className="ws-chip" disabled={busy} onClick={() => open(r, true)}>{isBill ? "Pay" : "Receive"}</button>}
+          {!linked && <>
+            <button className="ws-link" disabled={busy} onClick={() => open(r)}>Edit</button>
+            <button className="ws-link" disabled={busy} onClick={() => remove(r)}>Delete</button>
+          </>}
+        </>;
+      }}/>}
   </>;
 }
 
@@ -392,7 +465,7 @@ function Decision({ token, orgId, onNavigate, dark }: {
     <section className="panel ws-card"><h2>1. Choose payment delays</h2>
       {!payments.length ? <p className="ws-help">Add a pending customer payment first. <button className="ws-link" onClick={() => onNavigate("expected-payments")}>Open customer payments</button></p> :
         payments.map(p => <div className="ws-delay" key={String(p.id)}>
-          <div><strong>{String(p.source_name)}</strong><small>{currency(String(p.amount))} · Due {formatDate(String(p.due_date))}</small>
+          <div><strong>{String(p.source_name)}</strong><small>{currency(String(p.remaining_amount ?? p.amount))} · Due {formatDate(String(p.due_date))}</small>
             <div className="ws-actions">{[0, 7, 15, 30].map(days => <button key={days}
               className={delays[Number(p.id)] === days ? "ws-chip selected" : "ws-chip"}
               onClick={() => { setDelays(d => ({ ...d, [Number(p.id)]: days })); setResult(null); }}>

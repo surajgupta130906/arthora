@@ -110,15 +110,17 @@ export default function RecordList({ records, kind, actions, preset }: {
           [r.source_type, r.notes, r.received_date ? `Received ${formatDate(String(r.received_date))}` :
             r.status === "pending" && r.expected_date ? `Expected ${formatDate(String(r.expected_date))}` : null];
         const status = String(r.status ?? (r.is_active == null ? "" : r.is_active ? "active" : "inactive"));
+        const partial = Number(r.settled_amount) > 0 && Number(r.remaining_amount) > 0;
         const controls = actions?.(r);
         return <article className="ledger-row" key={String(r.id)}>
           <span className={`ledger-icon ${movement}`}><Icon size={18}/></span>
           <div className="ledger-info"><strong>{recordName(r)}</strong>
             <small>{details.filter(Boolean).join(" · ")}</small>
+            {partial && <small>{currency(Number(r.settled_amount))} of {currency(recordAmount(r))} settled</small>}
           </div>
           {status && <span className={`ledger-tag ${status}`}>{display("status", status)}</span>}
           <div className="ledger-money"><strong className={movement === "inflow" ? "positive" : ""}>
-            {movement ? movement === "inflow" ? "+" : "−" : ""}{currency(recordAmount(r))}</strong>
+            {movement ? movement === "inflow" ? "+" : "−" : ""}{partial ? currency(Number(r.remaining_amount)) + " left" : currency(recordAmount(r))}</strong>
             {r[dateKey] && <small>{dateKey === "due_date" ? "Due " : ""}{formatDate(String(r[dateKey]))}</small>}
           </div>
           {controls && <div className="ledger-actions">{controls}</div>}
