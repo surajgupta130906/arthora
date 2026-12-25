@@ -1,0 +1,151 @@
+# Arthora functional test data
+
+## Start here
+
+Use the local FastAPI server connected to the local development database
+(`arthora_dev` for the existing Windows setup). Do not run the loader against a
+backend connected to the production database. From the repository root, with
+the backend already running:
+
+```powershell
+python scripts/seed_test_workspace.py
+```
+
+The script uses the existing HTTP API and creates a new fictional workspace
+on each run. It never deletes or edits your previous records. It prints
+a generated email and password. Sign into that account through the local
+frontend (usually http://localhost:5173).
+
+The default dataset includes 2 accounts, 231 posted transactions, 77 customer
+payment records (72 received, four pending, one cancelled) and eight budget
+records (six planned, one paid, one cancelled). The script also verifies
+the main API totals, forecast, both delay simulations, rejected CSV imports,
+anomaly and ML risk status.
+The dates are relative to the API's current date. The reference CSVs and
+`verified_results.json` are written to a new folder under
+`$HOME/Arthora-Test-Data`. They contain the actual IDs and dates assigned by
+the API. The password is only printed in the terminal.
+
+To see the result for a business with too little payment history, use:
+
+```powershell
+python scripts/seed_test_workspace.py --minimal
+```
+
+This creates a separate workspace with the same current balance, 15 recent
+transactions and no historical invoices. Expected risk status is
+`insufficient_data`. If your backend port is different, pass `--port 8001`
+(or the actual local port). The script only calls the loopback address.
+
+## Expected baseline
+
+D means the date shown in the Overview when the dataset is created. Run the
+checks before editing any records. Rolling 30-day figures change as days pass.
+
+| Measure | Expected INR |
+| --- | ---: |
+| Current account balance | 48,000 |
+| Cash counter balance | 22,000 |
+| Total available cash | 70,000 |
+| Last 30 days inflow | 1,30,000 |
+| Last 30 days expenses | 1,15,000 |
+| Last 30 days net flow | 15,000 |
+| Pending customer payments | 2,80,000 |
+| Planned bills | 2,80,000 |
+| Projected closing balance | 70,000 |
+| Baseline minimum balance | 20,000 |
+| Baseline maximum funding gap | 0 |
+
+### Spending donut
+
+| Category | Last 30 days amount (INR) |
+| --- | ---: |
+| Inventory | 45,000 |
+| Salaries | 25,000 |
+| Rent | 20,000 |
+| Transport | 17,000 |
+| Utilities | 5,000 |
+| Marketing | 3,000 |
+| Total | 1,15,000 |
+
+### Future schedule
+
+| Date | Movement | Amount (INR) | Baseline balance (INR) |
+| --- | --- | ---: | ---: |
+| D+3 | Supplier payment | -50,000 | 20,000 |
+| D+5 | Ganga Retail | +1,00,000 | 1,20,000 |
+| D+8 | Staff wages | -80,000 | 40,000 |
+| D+12 | Magadh Traders | +80,000 | 1,20,000 |
+| D+15 | Utility bill | -30,000 | 90,000 |
+| D+18 | Mithila Distributors | +60,000 | 1,50,000 |
+| D+21 | Stock replenishment | -70,000 | 80,000 |
+| D+30 | Advertising campaign | -30,000 | 50,000 |
+| D+45 | Supplier instalment | -20,000 | 30,000 |
+| D+50 | Koshi Retail | +40,000 | 70,000 |
+
+Cancelled receipts and paid/cancelled budgets must not appear in the schedule.
+The utility bill is marked recurring, but the current engine only processes
+the stored occurrence.
+
+### Decision Lab scenarios
+
+| Inputs | Maximum funding gap (INR) | First shortage | Closing balance (INR) |
+| --- | ---: | --- | ---: |
+| No delay | 0 | None | 70,000 |
+| Ganga Retail +15 days | 60,000 | D+8 | 70,000 |
+| Ganga Retail and Magadh Traders both +15 days | 90,000 | D+8 | 70,000 |
+
+In the double-delay case, 1,80,000 in receipts move later. Staff wages and the
+utility bill become unfunded; the lowest balance is -90,000 on D+15.
+The original forecast and customer payment records must remain unchanged
+after running either simulation.
+
+## Current feature acceptance checklist
+
+| Feature | Test and expected result |
+| --- | --- |
+| Sign-in and sign-out | Sign in with generated credentials, sign out, and sign in again. An incorrect password fails. |
+| Workspace isolation | Run the script twice. Each account sees only its own data; the public demo remains separate. |
+| Account CRUD | Add a temporary cash account with 1,000 opening cash, edit name/balance, delete the unused account. Returning to the original two accounts restores the baseline. |
+| Transaction CRUD | Add a temporary 1,000 inflow to Current account dated D or earlier. Cash increases to 71,000. Edit to 1,500, cash becomes 71,500. Delete it to restore 70,000. |
+| Category suggestions | Switch the transaction type between inflow/outflow. Check suggestions and a custom category. |
+| Validation | Negative/zero transaction amount, future transaction date, missing account, and transaction before account opening are rejected. |
+| Customer payments | Add a temporary 10,000 pending receipt due D+7. Expected receipts become 2,90,000. Change amount/status and remove the test record. A received status requires a valid receipt date at or before D. |
+| Budget CRUD | Add a temporary optional bill of 5,000 on D+10. Planned expenses become 2,85,000. Edit it and delete it to restore 2,80,000. |
+| CSV import success | Import `transactions_valid_extra.csv` into Transactions. Exactly one row is added and cash becomes 71,000. Delete that row after testing. |
+| CSV duplicate | Import `transactions_already_imported.csv`. It must reject the duplicate and leave cash unchanged. These records are already present. |
+| CSV atomicity | Import `transactions_invalid_batch.csv`. The second row has a future date; neither row may be inserted. |
+| Spending graph | Verify all category totals, INR formatting, legend selection, light/dark readability. |
+| Forecast and simulation | Compare against the baseline and scenario tables. Check that graphs and timelines update after changes. |
+| Analytics | Monthly spending is populated. The exceptional 10,000 transport transaction must appear among anomaly flags. |
+| Payment-delay ML | In Insights select Run analysis. Full history should return estimated risk with probability in [0, 1]. Minimal history should return insufficient data. The API results file also contains the evaluation metrics and per-payment predictions. |
+| UI | Switch dark/light themes, use all navigation links, check profile, return to home and demo, and resize to phone width. Check chart labels, clipping and scrolling. |
+
+The reference CSVs for accounts, payments and budgets are for inspection/manual
+entry. Only transactions have a CSV import endpoint in this iteration.
+
+## Planned functionality acceptance tests
+
+These are future test cases. Some cannot be run through the current UI until
+the relevant feature is implemented. Keep this dataset for regression testing
+and make a fresh QA workspace for each destructive or incompatible scenario.
+
+| Planned feature | Acceptance test |
+| --- | --- |
+| Receipt settlement / reconciliation | Settle the 1,00,000 Ganga Retail receipt into Current account. Desired result: cash +1,00,000, pending receipts -1,00,000, projected closing unchanged. Repeating settlement must not duplicate the ledger. Partial receipt of 40,000 should leave 60,000 outstanding. |
+| Supplier bill settlement | Pay 50,000 Supplier payment from Current account. Desired result: cash -50,000, planned bills -50,000, closing projection unchanged. Payment reversal and duplicate handling must be explicit. |
+| Monthly recurrence | Utility bill is a 30,000 recurring obligation. Test generation of the next monthly occurrence once, month-end behavior and cancellation. Exact date depends on the recurrence rule chosen in development. |
+| Horizon-aware forecasts | For explicit scheduled occurrences only, D+7 balance 1,20,000, D+30 balance 50,000, D+60 balance 70,000. Recalculate when generated recurrence is enabled. |
+| Budget variance | Plan transport at 10,000 for the same period as the 17,000 actual transport expense. Expected overspend 7,000 (70%). Define the budget period when implementing. |
+| Multi-step mitigation | With the double delay, shortage reaches 90,000. Priority logic must attempt to protect wages and other critical obligations, explain the proposed changes and respect locked due dates. A separately modeled cash injection of 90,000 before D+8 would cover this schedule. Simulations must not silently change records. |
+| Overdue and partial payments | Add a pending 12,000 receipt due D-5 and issue date D-20. Test overdue labeling, partial payment handling and risk estimates. |
+| ML data pipeline | The 72 settled invoices have repeated customer IDs, differing delay rates and issued/due/actual dates. Verify time-separated features, training and holdout metrics, independent evaluation, persisted model versions, unseen-customer fallback and monitoring. Synthetic metrics are test evidence only. |
+| Alerts | Double-delay scenario should identify the D+8 shortage and affected commitments. Alert delivery and deduplication are pending. |
+| Reports | Export current figures and compare the report against the verified baseline. Apply filters and check that cancelled items and duplicates are handled. |
+| Accounting integration | Use fictional CSV/reference records for mapping, ID-based deduplication, failed imports and reconciliation. Connector-specific testing needs a sandbox connection once implemented. |
+| Account verification and security | Test email confirmation before access, expired/reused verification token, password reset, rate limits, revocation, optional MFA and role restrictions as those capabilities become available. Use a controlled test mailbox for actual email delivery. |
+
+The dataset deliberately contains a cancelled order, paid and cancelled bills,
+a recurring flag, a new customer without history, variable historical delays,
+and a spending outlier. No bank connection, genuine personal data or real
+business payment is used.
