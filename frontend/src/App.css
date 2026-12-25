@@ -1128,7 +1128,23 @@
   max-width: 100%;
 }
 .ledger .ledger-search { flex: 1 1 240px; }
-.ledger .ledger-control:focus-within, .ledger-toggle[aria-expanded="true"] { border-color: var(--accent-text); }
+/* A compound control owns one highlight across its label, icon and input. */
+.ledger .ledger-control :is(input,select):focus-visible,
+.ledger .ledger-filters label input:focus-visible { outline: none; }
+.ledger .ledger-control:focus-within, .ledger .ledger-filters label:focus-within,
+.ledger .ledger-filters select:focus-visible, .ledger .ledger-toggle:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.ledger .ledger-toggle[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--accent) 17%, var(--surface));
+  color: var(--accent-text);
+}
+@media (hover: hover) {
+  .ledger :is(.ledger-control, .ledger-toggle, .ledger-filters label, .ledger-filters > select):hover:not(:focus-within) {
+    border-color: var(--muted);
+  }
+}
 .ledger .ledger-control svg, .ledger-filters label { color: var(--muted); flex-shrink: 0; }
 .ledger .ledger-control input, .ledger .ledger-control select, .ledger-filters input {
   background: transparent;
@@ -1140,8 +1156,8 @@
   padding: 0;
 }
 .ledger option { background: var(--surface); color: var(--text); }
-.ledger-filters { margin-top: 12px; }
-.ledger-filters label, .ledger-filters select { flex: 1 1 158px; }
+.ledger-filters { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); gap: 12px; margin-top: 14px; }
+.ledger-filters label, .ledger-filters select { width: 100%; }
 .ledger-filters input { width: auto; flex: 1; }
 .ledger-summary, .ledger-pager, .ledger-empty { font-size: 13px; color: var(--muted); }
 .ledger-summary { justify-content: space-between; min-height: 48px; }
