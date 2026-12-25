@@ -1,27 +1,22 @@
 import { useEffect, useState, type FormEvent } from "react";
 import axios from "axios";
 import {
-  Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3, Building2,
-  CalendarDays, ChartNoAxesCombined, CircleHelp, FlaskConical, LayoutDashboard,
-  LogOut, ReceiptText, Settings, Target, Wallet,
+  Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3,
+  ChartNoAxesCombined, CircleHelp, FlaskConical,
+  LogOut, Target,
 } from "lucide-react";
 import { workspaceClient, type WorkspaceIdentity, type FinancialRecord, type RecordKind } from "../services/workspaceApi";
 import { currency, formatDate } from "../lib/format";
 import type { Dashboard, Forecast, MultipleDelayScenario, PaymentDelay } from "../types/finance";
+import { AppShell } from "./AppShell";
+import { workspaceNavigation, type WorkspacePage } from "./workspaceNavigation";
+import MetricCard from "./MetricCard";
+import CashFlowChart from "./charts/CashFlowChart";
+import ExpenseChart from "./charts/ExpenseChart";
 import "./WorkspaceApp.css";
 
-type Page = "Overview" | RecordKind | "Forecast" | "Decision Lab" | "Insights" | "Profile";
-const navigation: { page: Page; label: string; icon: typeof Activity }[] = [
-  { page: "Overview", label: "Overview", icon: LayoutDashboard },
-  { page: "accounts", label: "Cash accounts", icon: Wallet },
-  { page: "transactions", label: "Transactions", icon: ReceiptText },
-  { page: "expected-payments", label: "Customer payments", icon: ArrowDownLeft },
-  { page: "budgets", label: "Budgets & bills", icon: CalendarDays },
-  { page: "Forecast", label: "Cash forecast", icon: ChartNoAxesCombined },
-  { page: "Decision Lab", label: "Decision Lab", icon: FlaskConical },
-  { page: "Insights", label: "Insights", icon: BarChart3 },
-  { page: "Profile", label: "Profile", icon: Settings },
-];
+type Page = WorkspacePage;
+const navigation = workspaceNavigation;
 const expenseCategories = ["Inventory", "Rent", "Salaries", "Electricity", "Transport", "Marketing", "Utilities", "Taxes", "Loan repayment", "Other"];
 const incomeCategories = ["Sales", "Customer receipt", "Services", "Interest", "Other income"];
 const kinds: RecordKind[] = ["accounts", "transactions", "expected-payments", "budgets"];
@@ -39,10 +34,12 @@ function errorMessage(error: unknown) {
   }
   return "The request could not be completed. Please try again.";
 }
-function label(page: Page) { return navigation.find(n => n.page === page)?.label ?? page; }
+function label(page: Page) { return navigation.find(n => n.id === page)?.label ?? page; }
 function isKind(page: Page): page is RecordKind { return kinds.includes(page as RecordKind); }
 
-export default function WorkspaceApp({ onBack }: { onBack: () => void }) {
+export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
+  onBack: () => void; dark: boolean; onToggleTheme: () => void;
+}) {
   const [token, setToken] = useState(() => sessionStorage.getItem("arthora-session") ?? "");
   const [identity, setIdentity] = useState<WorkspaceIdentity | null>(null);
   const [register, setRegister] = useState(false);
@@ -118,29 +115,24 @@ export default function WorkspaceApp({ onBack }: { onBack: () => void }) {
   </main>;
 
   const org = identity.workspaces.find(w => w.id === orgId);
-  return <main className="ws-shell">
-    <aside className="ws-sidebar">
-      <div className="ws-mark"><Activity size={24}/> ARTHORA</div>
-      <div className="ws-business"><Building2 size={19}/><div><strong>{org?.name}</strong><small>{org?.role}</small></div></div>
-      <nav aria-label="Business navigation">{navigation.map(({ page: p, label: title, icon: Icon }) =>
-        <button key={p} className={page === p ? "ws-nav-active" : ""} aria-current={page === p ? "page" : undefined}
-          onClick={() => navigate(p)}><Icon size={18}/><span>{title}</span></button>)}</nav>
-      <button className="ws-link" onClick={onBack}>Arthora home</button>
-    </aside>
-    <section className="ws-content">
-      <header className="ws-top"><div><small>BUSINESS WORKSPACE</small><strong>{org?.name}</strong></div>
-        <button className="ws-profile" onClick={() => navigate("Profile")}>{identity.full_name} <Settings size={16}/></button>
-      </header>
-      <div className="ws-body">
-        <div className="ws-heading"><div><small>WORKSPACE</small><h1>{label(page)}</h1></div></div>
+  return <AppShell links={navigation.map(n => ({ id: n.id, label: n.label, icon: n.icon }))}
+    active={page} onNavigate={navigate} workspaceName={org?.name ?? "Business"}
+    workspaceDetail={org?.role ?? "Business workspace"} dark={dark} onToggleTheme={onToggleTheme}
+    onHome={onBack} onProfile={() => navigate("Profile")} profileName={identity.full_name}>
+      <div className="page-content">
+        <section className="page-heading"><div>
+          <div className="eyebrow">{page === "Overview" ? "FINANCIAL OVERVIEW" : "BUSINESS WORKSPACE"}</div>
+          <h1>{page === "Overview" ? "See beyond today." : label(page)}</h1>
+          {page === "Overview" && <p>Your business financial position, at a glance.</p>}
+        </div></section>
         {error && <div className="ws-alert" role="alert">{error}</div>}
         {isKind(page) && <Records key={`${orgId}-${page}`} token={token} orgId={orgId} kind={page}
           accounts={accounts} onChange={() => setRevision(n => n + 1)} onNavigate={navigate} />}
-        {page === "Overview" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} />}
-        {page === "Forecast" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} forecast />}
-        {page === "Decision Lab" && <Decision key={orgId} token={token} orgId={orgId} onNavigate={navigate} />}
+        {page === "Overview" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />}
+        {page === "Forecast" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} forecast />}
+        {page === "Decision Lab" && <Decision key={orgId} token={token} orgId={orgId} onNavigate={navigate} dark={dark} />}
         {page === "Insights" && <Insights key={orgId} token={token} orgId={orgId} />}
-        {page === "Profile" && <section className="ws-card ws-form">
+        {page === "Profile" && <section className="panel ws-card ws-form">
           <h2>Account details</h2><p>{identity.full_name}</p><p>{identity.email}</p>
           <label>Business workspace<select value={orgId} onChange={e => setOrgId(Number(e.target.value))}>
             {identity.workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
@@ -148,8 +140,7 @@ export default function WorkspaceApp({ onBack }: { onBack: () => void }) {
           <button className="ws-secondary" onClick={logout}><LogOut size={16}/> Sign out</button>
         </section>}
       </div>
-    </section>
-  </main>;
+  </AppShell>;
 }
 
 function Records({ token, orgId, kind, accounts, onChange, onNavigate }: {
@@ -227,7 +218,7 @@ function Records({ token, orgId, kind, accounts, onChange, onNavigate }: {
     </div>
     {error && <div className="ws-alert" role="alert">{error}</div>}
     {notice && <div className="ws-notice" role="status">{notice}</div>}
-    {showForm && <section className="ws-card">
+    {showForm && <section className="panel ws-card">
       <h2>{editing ? "Edit" : "Add"} {title}</h2>
       <form key={String(editing?.id ?? "new")} className="ws-form" onSubmit={save}>
         {kind === "accounts" && <>
@@ -287,7 +278,7 @@ function Records({ token, orgId, kind, accounts, onChange, onNavigate }: {
           <button type="button" className="ws-secondary" onClick={() => setShowForm(false)}>Cancel</button></div>
       </form>
     </section>}
-    <section className="ws-card"><h2>Saved records</h2>
+    <section className="panel ws-card"><h2>Saved records</h2>
       {loading ? <p>Loading…</p> : !records.length ? <p className="ws-help">No records yet. Add your first {title} above.</p> :
         <div className="ws-records">{records.map(r => <article className="ws-record" key={String(r.id)}>
           <div><strong>{String(r.name ?? r.source_name ?? r.category ?? "Transaction")}</strong>
@@ -300,8 +291,8 @@ function Records({ token, orgId, kind, accounts, onChange, onNavigate }: {
   </>;
 }
 
-function Summary({ token, orgId, revision, onNavigate, forecast = false }: {
-  token: string; orgId: number; revision: number; onNavigate: (page: Page) => void; forecast?: boolean;
+function Summary({ token, orgId, revision, onNavigate, dark, forecast = false }: {
+  token: string; orgId: number; revision: number; onNavigate: (page: Page) => void; dark: boolean; forecast?: boolean;
 }) {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [projection, setProjection] = useState<Forecast | null>(null);
@@ -330,9 +321,19 @@ function Summary({ token, orgId, revision, onNavigate, forecast = false }: {
     <p className="ws-intro">{forecast
       ? "See how scheduled receipts and bills affect your cash over time."
       : "A clear view of your business cash and upcoming commitments."}</p>
-    <div className="ws-metrics">{metrics.map(([name, amount]) => <article className="ws-metric" key={name}>
-      <small>{name}</small><strong>{currency(amount)}</strong>
-    </article>)}</div>
+    <div className="metrics-grid">{metrics.map(([name, amount]) => <MetricCard key={name}
+      label={name} value={currency(amount)} detail={forecast ? "Scheduled cash movements" : "Current workspace"} />)}</div>
+    <div className={forecast ? "ws-chart-full" : "analytics-grid"}>
+      <section className="panel">
+        <div className="panel-heading"><div><h2>Future cash balance</h2><p>Scheduled future cash movements</p></div><ChartNoAxesCombined size={22}/></div>
+        <CashFlowChart forecast={projection} dark={dark}/>
+      </section>
+      {!forecast && <section className="panel">
+        <div className="panel-heading"><div><h2>Where your money goes</h2><p>Last 30 days</p></div><BarChart3 size={22}/></div>
+        {dashboard.expense_categories.length ? <ExpenseChart categories={dashboard.expense_categories} dark={dark}/>
+          : <p className="ws-help">Record expenses to see your spending breakdown.</p>}
+      </section>}
+    </div>
     <section className={`ws-risk ${gap > 0 ? "ws-risk-warning" : ""}`}>
       <div><strong>{gap > 0 ? "Cash shortage expected" : "No shortage in the current schedule"}</strong>
         <p>{gap > 0 ? `Up to ${currency(gap)} extra may be needed${projection.first_shortage_date ? ` from ${formatDate(projection.first_shortage_date)}` : ""}.`
@@ -344,7 +345,7 @@ function Summary({ token, orgId, revision, onNavigate, forecast = false }: {
       <button className="ws-secondary" onClick={() => onNavigate("expected-payments")}>Manage receipts</button>
       <button className="ws-secondary" onClick={() => onNavigate("budgets")}>Manage bills</button>
     </div>}
-    <section className="ws-card"><h2>Cash timeline</h2>
+    <section className="panel ws-card"><h2>Cash timeline</h2>
       {!projection.timeline.length ? <p className="ws-help">Add pending customer payments and planned bills to build your forecast.</p> :
         <div className="ws-records">{projection.timeline.map(e => <article className="ws-record" key={e.event_id}>
           <span className={`ws-event-icon ${e.type}`}>{e.type === "inflow" ? <ArrowDownLeft size={18}/> : <ArrowUpRight size={18}/>}</span>
@@ -356,8 +357,8 @@ function Summary({ token, orgId, revision, onNavigate, forecast = false }: {
   </>;
 }
 
-function Decision({ token, orgId, onNavigate }: {
-  token: string; orgId: number; onNavigate: (page: Page) => void;
+function Decision({ token, orgId, onNavigate, dark }: {
+  token: string; orgId: number; onNavigate: (page: Page) => void; dark: boolean;
 }) {
   const [payments, setPayments] = useState<FinancialRecord[]>([]);
   const [delays, setDelays] = useState<Record<number, number>>({});
@@ -384,7 +385,7 @@ function Decision({ token, orgId, onNavigate }: {
   }
   return <>
     <p className="ws-intro">Explore what happens if customers pay late. Your actual records stay unchanged.</p>
-    <section className="ws-card"><h2>1. Choose payment delays</h2>
+    <section className="panel ws-card"><h2>1. Choose payment delays</h2>
       {!payments.length ? <p className="ws-help">Add a pending customer payment first. <button className="ws-link" onClick={() => onNavigate("expected-payments")}>Open customer payments</button></p> :
         payments.map(p => <div className="ws-delay" key={String(p.id)}>
           <div><strong>{String(p.source_name)}</strong><small>{currency(String(p.amount))} · Due {formatDate(String(p.due_date))}</small>
@@ -400,7 +401,8 @@ function Decision({ token, orgId, onNavigate }: {
         <FlaskConical size={16}/> {busy ? "Calculating…" : "Compare cash impact"}</button>
         <button className="ws-secondary" onClick={() => { setDelays({}); setResult(null); setError(""); }}>Reset</button></div>
     </section>
-    {result && <section className="ws-card ws-decision-result"><h2>2. Review the impact</h2>
+    {result && <section className="panel ws-card ws-decision-result"><h2>2. Review the impact</h2>
+      <CashFlowChart forecast={result.scenario} baseline={result.baseline} dark={dark}/>
       <div className={`ws-risk ${result.has_shortage ? "ws-risk-warning" : ""}`}>
         <div><strong>{result.has_shortage ? "Your cash may fall short" : "Your scheduled cash covers the bills"}</strong>
           <p>{result.has_shortage ? "Review the affected bills below before changing any payment dates."
@@ -440,14 +442,14 @@ function Insights({ token, orgId }: { token: string; orgId: number }) {
   }
   return <>
     {error && <div className="ws-alert" role="alert">{error}</div>}
-    <section className="ws-card"><h2>Monthly spending</h2>
+    <section className="panel ws-card"><h2>Monthly spending</h2>
       {!analytics ? <p>Loading insights…</p> : !analytics.monthly.length ? <p className="ws-help">Record expenses to see spending by category.</p> :
         analytics.monthly.map(m => <div className="ws-delay" key={m.month + m.category}>
           <div><strong>{m.category}</strong><small>{m.month}</small></div><b>{currency(m.amount)}</b></div>)}
       {!!analytics?.anomalies.length && <><h3>Unusual expenses to review</h3>
         {analytics.anomalies.map(a => <p key={a.id}>{a.category} · {currency(a.amount)}</p>)}</>}
     </section>
-    <section className="ws-card"><h2>Payment risk analysis</h2>
+    <section className="panel ws-card"><h2>Payment risk analysis</h2>
       <p className="ws-help">Uses dated historical receipts. Estimates need sufficient history.</p>
       <button className="ws-primary" disabled={busy} onClick={analyze}>{busy ? "Analyzing…" : "Run analysis"}</button>
       {risk?.status === "insufficient_data" && <p>{String(risk.reason)}</p>}

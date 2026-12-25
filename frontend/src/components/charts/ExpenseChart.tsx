@@ -42,27 +42,6 @@ export default function ExpenseChart({
       formatter: "{b}: ₹{c} ({d}%)",
     },
 
-    title: {
-      text: currency(amount),
-      subtext: active
-        ? `${active.name} · ${
-            total ? ((amount / total) * 100).toFixed(1) : 0
-          }%`
-        : "Total outflows",
-
-      left: "center",
-      top: "42%",
-
-      textStyle: {
-        color: dark ? "#f5f5f5" : "#0f172a",
-        fontSize: 20,
-      },
-
-      subtextStyle: {
-        color: "#a3a3a3",
-      },
-    },
-
     series: [
       {
         type: "pie",
@@ -96,6 +75,7 @@ export default function ExpenseChart({
 
   return (
     <div>
+      <div className="donut-chart">
       <ReactECharts
         option={option}
         style={{ height: 290 }}
@@ -106,6 +86,11 @@ export default function ExpenseChart({
             ),
         }}
       />
+      <div className="donut-center" aria-live="polite">
+        <strong>{currency(amount)}</strong>
+        <small>{active ? active.name : "Total outflows"}</small>
+      </div>
+      </div>
 
       <div className="chart-legend">
         {categories.map((item, index) => (

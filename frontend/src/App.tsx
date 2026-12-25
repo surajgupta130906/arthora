@@ -5,17 +5,11 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ArrowRight,
-  LayoutDashboard,
-  ArrowLeftRight,
   Wallet,
-  ChartPie,
   ChartNoAxesCombined,
   FlaskConical,
   Sun,
   Moon,
-  Menu,
-  X,
-  ShieldCheck,
   TriangleAlert,
   RefreshCw,
   Landmark,
@@ -26,6 +20,9 @@ import {
 import { financeApi } from "./services/api";
 import { currency, formatDate } from "./lib/format";
 
+import { AppShell } from "./components/AppShell";
+import { workspaceNavigation, type WorkspacePage } from "./components/workspaceNavigation";
+import MetricCard from "./components/MetricCard";
 import WorkspaceApp from "./components/WorkspaceApp";
 import IntelligencePanel from "./components/IntelligencePanel";
 import CashFlowChart from "./components/charts/CashFlowChart";
@@ -48,16 +45,25 @@ type Page =
   | "Expected Payments"
   | "Budgets"
   | "Forecast"
-  | "Decision Lab";
+  | "Decision Lab"
+  | "Cash accounts"
+  | "Insights"
+  | "Profile";
 
-const navigation = [
-  { name: "Overview", icon: LayoutDashboard },
-  { name: "Transactions", icon: ArrowLeftRight },
-  { name: "Expected Payments", icon: Wallet },
-  { name: "Budgets", icon: ChartPie },
-  { name: "Forecast", icon: ChartNoAxesCombined },
-  { name: "Decision Lab", icon: FlaskConical },
-] as const;
+const demoPages: Record<WorkspacePage, Page> = {
+  Overview: "Overview",
+  accounts: "Cash accounts",
+  transactions: "Transactions",
+  "expected-payments": "Expected Payments",
+  budgets: "Budgets",
+  Forecast: "Forecast",
+  "Decision Lab": "Decision Lab",
+  Insights: "Insights",
+  Profile: "Profile",
+};
+const navigation = workspaceNavigation.map(item => ({
+  id: demoPages[item.id], label: item.label, icon: item.icon,
+}));
 
 interface Workspace {
   dashboard: Dashboard;
@@ -65,33 +71,6 @@ interface Workspace {
   payments: ExpectedPayment[];
   budgets: BudgetItem[];
   forecast: Forecast;
-}
-
-function MetricCard({
-  label,
-  value,
-  detail,
-  positive = false,
-}: {
-  label: string;
-  value: string;
-  detail: string;
-  positive?: boolean;
-}) {
-  return (
-    <article className="metric-card">
-      <div className="metric-label">
-        {label}
-        <ArrowUpRight size={16} />
-      </div>
-
-      <h2>{value}</h2>
-
-      <p className={positive ? "positive" : "muted"}>
-        {detail}
-      </p>
-    </article>
-  );
 }
 
 export default function App() {
@@ -102,7 +81,6 @@ export default function App() {
   );
 
   const [page, setPage] = useState<Page>("Overview");
-  const [mobileMenu, setMobileMenu] = useState(false);
 
   const [workspace, setWorkspace] =
     useState<Workspace | null>(null);
@@ -210,7 +188,6 @@ export default function App() {
  }
   function navigate(nextPage: Page) {
     setPage(nextPage);
-    setMobileMenu(false);
   }
 
   function toggleTheme() {
@@ -219,7 +196,7 @@ export default function App() {
 
   if (workspaceMode) {
     return <div className={`application ${dark ? "dark" : "light"}`}>
-      <WorkspaceApp onBack={() => setWorkspaceMode(false)} />
+      <WorkspaceApp onBack={() => setWorkspaceMode(false)} dark={dark} onToggleTheme={toggleTheme} />
     </div>;
   }
 
@@ -329,114 +306,11 @@ export default function App() {
 
   return (
     <div className={`application ${dark ? "dark" : "light"}`}>
-      <div className="workspace">
-
-        {mobileMenu && (
-          <button
-            className="mobile-overlay"
-            onClick={() => setMobileMenu(false)}
-            aria-label="Close navigation"
-          />
-        )}
-
-        <aside
-          className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}
-        >
-          <div className="brand">
-            <Activity size={27} />
-            ARTHORA
-          </div>
-
-          <div className="workspace-label">
-            <div className="company-icon">
-              <Landmark size={20} />
-            </div>
-            <div>
-              <strong>Sharma Enterprises</strong>
-              <small>Demo workspace</small>
-            </div>
-          </div>
-
-          <div className="nav-caption">WORKSPACE</div>
-
-          <nav>
-            {navigation.map((item) => (
-              <button
-                key={item.name}
-                className={`nav-item ${
-                  page === item.name ? "active" : ""
-                }`}
-                onClick={() => navigate(item.name)}
-              >
-                <item.icon size={19} />
-                {item.name}
-              </button>
-            ))}
-          </nav>
-
-          <div className="sidebar-bottom">
-            <div className="demo-notice">
-              <ShieldCheck size={20} />
-              <strong>Demo environment</strong>
-              <p>
-                Explore safely using fictional financial records.
-              </p>
-            </div>
-
-            <button
-              className="nav-item"
-              disabled={simulating || loading}
-              onClick={() => setEntered(false)}
-            >
-              <ArrowLeftRight size={18} />
-              Back to home
-            </button>
-
-            <small>Version 0.1.0</small>
-          </div>
-        </aside>
-
-        <main className="main-content">
-
-          <header className="topbar">
-            <div className="header-actions">
-              <button
-                className="icon-button mobile-toggle"
-                onClick={() => setMobileMenu(!mobileMenu)}
-                aria-label="Toggle navigation"
-              >
-                {mobileMenu ? <X /> : <Menu />}
-              </button>
-
-              <span className="breadcrumb">
-                Workspace / {page}
-              </span>
-            </div>
-
-            <div className="header-actions">
-              <span className="demo-badge">
-                <span className="live-dot" /> Demo mode
-              </span>
-
-              <button
-                className="icon-button"
-                onClick={loadWorkspace}
-                disabled={loading || simulating}
-                aria-label="Refresh data"
-              >
-                <RefreshCw size={18} />
-              </button>
-
-              <button
-                className="icon-button"
-                onClick={toggleTheme}
-                aria-label="Toggle theme"
-              >
-                {dark ? <Sun size={19} /> : <Moon size={19} />}
-              </button>
-            </div>
-          </header>
-
+      <AppShell links={navigation}
+        active={page} onNavigate={navigate} workspaceName="Sharma Enterprises"
+        workspaceDetail="Demo workspace" demo dark={dark} onToggleTheme={toggleTheme}
+        onHome={() => setEntered(false)} onProfile={() => navigate("Profile")} profileName="Demo profile"
+        onRefresh={loadWorkspace} refreshing={loading || simulating}>
           {loading ? (
             <div className="state-panel">
               <div className="spinner" />
@@ -924,13 +798,40 @@ export default function App() {
                 </>
               )}
 
+              {page === "Cash accounts" && <>
+                <section className="page-heading"><div><div className="eyebrow">CASH MANAGEMENT</div>
+                  <h1>Cash accounts</h1><p>Balances in your fictional business accounts.</p></div></section>
+                <section className="panel"><h2>Account balances</h2>
+                  {workspace.dashboard.accounts.map(account => <div className="cash-row" key={account.id}>
+                    <Landmark size={19}/><span>{account.name}</span><strong>{currency(account.balance)}</strong>
+                  </div>)}
+                </section>
+              </>}
+              {page === "Insights" && <>
+                <section className="page-heading"><div><div className="eyebrow">FINANCIAL INTELLIGENCE</div>
+                  <h1>Business insights</h1><p>Explore spending patterns and payment risk.</p></div></section>
+                <div className="analytics-grid"><section className="panel">
+                  <div className="panel-heading"><div><h2>Where your money goes</h2><p>Last 30 days</p></div></div>
+                  <ExpenseChart categories={workspace.dashboard.expense_categories} dark={dark}/>
+                </section><IntelligencePanel payments={workspace.payments}/></div>
+              </>}
+              {page === "Profile" && <>
+                <section className="page-heading"><div><div className="eyebrow">WORKSPACE SETTINGS</div>
+                  <h1>Demo profile</h1><p>This workspace uses fictional business data.</p></div></section>
+                <section className="panel ws-card"><h2>Sharma Enterprises</h2>
+                  <p className="muted">Explore a personal business workspace to manage your own records.</p>
+                  <button className="primary-button" onClick={() => { setEntered(false); setWorkspaceMode(true); }}>
+                    Open business workspace <ArrowRight size={16}/>
+                  </button>
+                </section>
+              </>}
+
               <footer className="dashboard-footer">
                 ARTHORA · Financial Intelligence · Demo v0.1.0
               </footer>
             </div>
           )}
-        </main>
-      </div>
+      </AppShell>
     </div>
   );
 }

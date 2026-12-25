@@ -1,4 +1,5 @@
 
+import { useState } from "react";
 import ReactECharts from "echarts-for-react";
 import type { EChartsOption } from "echarts";
 
@@ -16,7 +17,7 @@ export default function CashFlowChart({
   baseline,
   dark = true,
 }: Props) {
-  const today = new Date();
+  const [today] = useState(() => new Date());
 
   const startDate = [
     today.getFullYear(),

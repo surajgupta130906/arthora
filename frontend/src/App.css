@@ -1088,3 +1088,20 @@
 .workspace-form input, .workspace-form select, .workspace-editor > .panel > label select { padding: 10px; border: 1px solid #8887; border-radius: 8px; background: transparent; color: inherit; }
 .workspace-tabs { display: flex; flex-wrap: wrap; gap: 12px; }
 .workspace-tabs button[aria-pressed="true"] { text-decoration: underline; font-weight: 700; }
+
+/* Shared workspace shell and chart treatments */
+.donut-chart { position: relative; min-width: 0; }
+.donut-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 52%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  gap: 4px;
+  text-align: center;
+  pointer-events: none;
+}
+.donut-center strong { font-size: clamp(12px, 1.5vw, 20px); overflow-wrap: anywhere; }
+.donut-center small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.workspace-label-text { min-width: 0; overflow-wrap: anywhere; }
