@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.dates import business_today
 from app.modules.organizations.models import Organization
 from app.modules.finance.models import (
     FinancialAccount,
@@ -27,7 +28,7 @@ def seed_demo(db: Session) -> int:
     if existing:
         return existing.id
 
-    today = date.today()
+    today = business_today()
 
     organization = Organization(
         name=DEMO_NAME,

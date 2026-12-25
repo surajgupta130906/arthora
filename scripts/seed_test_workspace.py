@@ -173,11 +173,11 @@ def seed(api, output_dir, minimal=False):
     print(f"Imported {len(transactions)} ledger transactions.", flush=True)
     payment_records = []
     for payload in payments:
-        record = api.request("POST", base + "/expected-payments", payload, 201)
+        record = api.request("POST", base + "/expected-payments", {**payload, "already_recorded": payload["status"] == "received"}, 201)
         payment_records.append({"id": record["id"], **payload})
     budget_records = []
     for payload in budgets:
-        record = api.request("POST", base + "/budgets", payload, 201)
+        record = api.request("POST", base + "/budgets", {**payload, "already_recorded": payload["status"] == "paid"}, 201)
         budget_records.append({"id": record["id"], **payload})
     print(f"Created {len(payments)} customer payments and {len(budgets)} budgets/bills.", flush=True)
 

@@ -180,5 +180,95 @@ def test_transaction_and_payment_workflows(workspace_client):
     payment["received_date"] = str(today + timedelta(days=1))
     assert client.post(base + "/expected-payments", headers=headers, json=payment).status_code == 422
     payment["received_date"] = str(today)
+    payment["posting"] = {"key": "6ea04260-43c2-4422-a1ef-7f1d36ac97ce", "account_id": account["id"],
+                          "date_paid": str(today), "amount": 5000, "prior_settled": 0}
     assert client.put(base + f"/expected-payments/{response.json()['id']}", headers=headers,
                       json=payment).status_code == 200
+
+
+@pytest.fixture
+def payment_case(workspace_client):
+    from app.core.dates import business_today
+    from datetime import timedelta
+    from uuid import uuid4
+    client, _ = workspace_client
+    headers, org, _ = register(client, "cash@example.com", "Cash")
+    today = business_today()
+    base = f"/api/v1/workspaces/{org}/"
+    def call(path, body=None, status=200, method=None):
+        response = client.request(method or ("POST" if body else "GET"), base + path,
+                                  headers=headers, json=body)
+        assert response.status_code == status, response.text
+        return response.json()
+    account = call("accounts", {"name":"Bank", "account_type":"bank", "opening_balance":50000,
+        "opening_date":str(today - timedelta(days=30))}, 201)
+    bill = {"name":"Office rent", "planned_amount":10000, "category":"Rent",
+            "due_date":str(today + timedelta(days=3))}
+    def post(amount=10000, prior=0):
+        return {"key":str(uuid4()), "account_id":account["id"], "date_paid":str(today),
+                "amount":amount, "prior_settled":prior}
+    return call, bill, post
+
+
+def test_bill_settlement_and_duplicate_guard(payment_case):
+    call, bill, post = payment_case
+    item = call("budgets", bill, 201)
+    path = f"budgets/{item['id']}"
+    paid = dict(bill, status="paid", posting=post(4000))
+    partial = call(path, paid, method="PUT")
+    assert partial["status"] == "planned" and partial["remaining_amount"] == 6000
+    call(path, paid, 409, "PUT")
+    call(path, dict(paid, posting=post(6100, 4000)), 422, "PUT")
+    dash = call("dashboard")
+    assert dash["available_cash"] == 46000 and dash["planned_expenses"] == 6000
+    assert call("forecast")["closing_balance"] == 40000
+    done = dict(paid, posting=post(6000, 4000))
+    assert call(path, done, method="PUT")["status"] == "paid"
+    call(path, done, 409, "PUT")
+    assert call("forecast")["timeline"] == []
+    dash = call("dashboard")
+    assert dash["available_cash"] == 40000 and dash["projected_balance"] == 40000
+    assert dash["expense_categories"] == [{"name":"Rent", "amount":10000}]
+    rows = call("transactions")
+    assert len(rows) == 2 and all(row["budget_id"] == item["id"] for row in rows)
+    call(path, status=409, method="DELETE")
+    call(f"transactions/{rows[0]['id']}", status=409, method="DELETE")
+
+
+def test_new_paid_bill_and_rejected_posts_are_atomic(payment_case):
+    from datetime import timedelta
+    from app.core.dates import business_today
+    call, bill, post = payment_case
+    body = dict(bill, status="paid", posting=post())
+    for change in ({"account_id":99999}, {"date_paid":str(business_today() + timedelta(days=1))},
+                   {"date_paid":str(business_today() - timedelta(days=31))}):
+        call("budgets", dict(body, posting={**post(), **change}), 422)
+    call("budgets", dict(bill, status="paid"), 422)
+    call("budgets", body, 201)
+    call("budgets", body, 409)
+    assert len(call("budgets")) == len(call("transactions")) == 1
+    assert call("dashboard")["total_outflow"] == 10000
+
+
+def test_partial_customer_receipt_and_history(payment_case):
+    call, bill, post = payment_case
+    item = {"source_name":"Gupta Stores", "source_type":"invoice", "amount":10000,
+            "expected_date":bill["due_date"], "due_date":bill["due_date"],
+            "received_date":post()["date_paid"], "status":"received"}
+    part = call("expected-payments", dict(item, posting=post(3500)), 201)
+    assert part["received_date"] is None and part["status"] == "pending"
+    assert call("forecast")["total_inflow"] == 6500
+    assert call("dashboard")["available_cash"] == 53500
+    full = call(f"expected-payments/{part['id']}",dict(item, posting=post(6500,3500)),method="PUT")
+    assert full["received_date"] == item["received_date"] and full["status"] == "received"
+    call("expected-payments", dict(item, already_recorded=True), 201)
+    assert len(call("transactions")) == 2
+    assert call("dashboard")["projected_balance"] == 60000
+
+
+def test_monthly_bills_preserve_anchor_and_count(payment_case):
+    call, bill, _ = payment_case
+    call("budgets", dict(bill, is_recurring=True, months=3, due_date="2028-01-31"), 201)
+    rows = call("budgets")
+    assert sorted(r["due_date"] for r in rows) == ["2028-01-31","2028-02-29","2028-03-31"]
+    assert call("forecast")["total_outflow"] == 30000

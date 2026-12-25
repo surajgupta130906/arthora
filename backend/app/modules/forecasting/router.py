@@ -4,6 +4,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.dates import business_today
 from app.database.session import get_db
 
 from app.modules.finance.service import (
@@ -33,7 +34,7 @@ def build_forecast_events(
     org_id: int
 ):
 
-    today = date.today()
+    today = business_today()
 
     balances = get_account_balances(
         db,
@@ -60,7 +61,7 @@ def build_forecast_events(
                     today,
                     payment.expected_date
                 ),
-                amount=payment.amount,
+                amount=payment.amount - payment.settled_amount,
                 event_type="inflow",
             )
         )
@@ -78,7 +79,7 @@ def build_forecast_events(
                     today,
                     item.due_date
                 ),
-                amount=item.planned_amount,
+                amount=item.planned_amount - item.settled_amount,
                 event_type="outflow",
                 priority=item.priority,
             )
@@ -94,7 +95,7 @@ def run_forecast(db: Session, org_id: int):
         org_id
     )
 
-    return {"as_of": date.today(), **calculate_forecast(opening_balance, events)}
+    return {"as_of": business_today(), **calculate_forecast(opening_balance, events)}
 
 
 def run_delay_scenario(
@@ -148,7 +149,7 @@ def run_multiple_delay_scenario(
             events,
             delays
         )
-        result["baseline"]["as_of"] = result["scenario"]["as_of"] = date.today()
+        result["baseline"]["as_of"] = result["scenario"]["as_of"] = business_today()
         return result
 
     except ValueError as error:

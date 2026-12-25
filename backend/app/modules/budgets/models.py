@@ -86,6 +86,10 @@ class BudgetItem(Base):
         server_default="0"
     )
 
+    settled_amount: Mapped[Decimal] = mapped_column(
+        Numeric(19, 4), nullable=False, server_default="0", default=Decimal("0")
+    )
+
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,

@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.dates import business_today
 from app.modules.finance.models import (
     FinancialAccount,
     Transaction,
@@ -56,7 +57,7 @@ def get_budget_items(db: Session, org_id: int):
 
 def get_account_balances(db: Session, org_id: int):
 
-    today = date.today()
+    today = business_today()
 
     accounts = get_accounts(db, org_id)
     transactions = get_transactions(db, org_id)
@@ -99,7 +100,7 @@ def get_account_balances(db: Session, org_id: int):
 
 def get_dashboard(db: Session, org_id: int):
 
-    today = date.today()
+    today = business_today()
     period_start = today - timedelta(days=29)
 
     accounts = get_accounts(db, org_id)
@@ -145,7 +146,7 @@ def get_dashboard(db: Session, org_id: int):
 
     expected_inflow = sum(
         (
-            payment.amount
+            payment.amount - payment.settled_amount
             for payment in payments
             if payment.status == "pending"
         ),
@@ -154,7 +155,7 @@ def get_dashboard(db: Session, org_id: int):
 
     planned_expenses = sum(
         (
-            item.planned_amount
+            item.planned_amount - item.settled_amount
             for item in budgets
             if item.status == "planned"
         ),

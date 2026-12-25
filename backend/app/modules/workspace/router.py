@@ -1,6 +1,5 @@
 """Authenticated, organization-scoped financial records."""
-from datetime import date, datetime
-from zoneinfo import ZoneInfo
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -10,7 +9,9 @@ from sqlalchemy import select, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.dates import business_today
 from app.database.session import get_db
+from app.modules.workspace.settlements import Posting, apply_record
 from app.modules.auth.dependencies import workspace_member, writable_workspace
 from app.modules.organizations.models import Membership
 from app.modules.finance.models import FinancialAccount, Transaction, ExpectedPayment
@@ -32,10 +33,6 @@ class AccountInput(Record):
     is_active: bool = True
 
 
-def business_today() -> date:
-    return datetime.now(ZoneInfo("Asia/Kolkata")).date()
-
-
 class TransactionInput(Record):
     account_id: int = Field(gt=0)
     transaction_type: Literal["inflow", "outflow"]
@@ -51,7 +48,12 @@ class TransactionInput(Record):
         return self
 
 
-class PaymentInput(Record):
+class ScheduledInput(Record):
+    posting: Posting | None = None
+    already_recorded: bool = False
+
+
+class PaymentInput(ScheduledInput):
     source_name: str = Field(min_length=1, max_length=150)
     source_type: str = Field(min_length=1, max_length=50)
     amount: Decimal = Field(gt=0, max_digits=19, decimal_places=4)
@@ -78,7 +80,8 @@ class PaymentInput(Record):
         return self
 
 
-class BudgetInput(Record):
+class BudgetInput(ScheduledInput):
+    months: int = Field(default=1, ge=1, le=12)
     name: str = Field(min_length=1, max_length=150)
     category: str = Field(min_length=1, max_length=100)
     planned_amount: Decimal = Field(gt=0, max_digits=19, decimal_places=4)
@@ -89,12 +92,17 @@ class BudgetInput(Record):
 
 
 def serialize(record):
-    return {column.key: getattr(record, column.key) for column in inspect(type(record)).column_attrs}
+    data = {col.key: getattr(record, col.key) for col in inspect(type(record)).column_attrs
+            if col.key != "posting_key"}
+    if isinstance(record, (BudgetItem, ExpectedPayment)):
+        total = record.planned_amount if isinstance(record, BudgetItem) else record.amount
+        data["remaining_amount"] = total - record.settled_amount if record.status in ("pending", "planned") else 0
+    return data
 
 
 def install_records(path: str, model, schema):
     def find(db, org_id, record_id):
-        record = db.scalar(select(model).where(model.organization_id == org_id, model.id == record_id))
+        record = db.scalar(select(model).where(model.organization_id == org_id, model.id == record_id).with_for_update())
         if record is None:
             raise HTTPException(404, "Record not found")
         return record
@@ -102,7 +110,7 @@ def install_records(path: str, model, schema):
     def validate(db, org_id, payload):
         if isinstance(payload, TransactionInput):
             account = db.scalar(select(FinancialAccount).where(
-                FinancialAccount.id == payload.account_id, FinancialAccount.organization_id == org_id))
+                FinancialAccount.id == payload.account_id, FinancialAccount.organization_id == org_id).with_for_update())
             if account is None:
                 raise HTTPException(404, "Account not found")
             if not account.is_active:
@@ -110,12 +118,19 @@ def install_records(path: str, model, schema):
             if payload.transaction_date < account.opening_date:
                 raise HTTPException(422, "Transaction predates account opening")
 
-    def save(db):
+    def save(db, record, payload, creating):
         try:
+            with db.no_autoflush:
+                validate(db, record.organization_id, payload)
+                apply_record(db, record, payload, creating)
             db.commit()
         except IntegrityError:
             db.rollback()
-            raise HTTPException(409, "Record conflicts with existing data")
+            raise HTTPException(409, "Duplicate payment or conflicting record. Refresh before retrying.")
+        except HTTPException:
+            db.rollback()
+            raise
+        return serialize(record)
 
     def list_records(org_id: int, member: Membership = Depends(workspace_member),
                      db: Session = Depends(get_db)):
@@ -124,25 +139,26 @@ def install_records(path: str, model, schema):
 
     def create_record(org_id: int, payload: schema, member: Membership = Depends(writable_workspace),
                       db: Session = Depends(get_db)):
-        validate(db, org_id, payload)
-        record = model(organization_id=org_id, **payload.model_dump())
+        record = model(organization_id=org_id)
         db.add(record)
-        save(db)
-        return serialize(record)
+        return save(db, record, payload, True)
 
     def update_record(org_id: int, record_id: int, payload: schema,
                       member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
         record = find(db, org_id, record_id)
-        validate(db, org_id, payload)
-        for key, value in payload.model_dump().items():
-            setattr(record, key, value)
-        save(db)
-        return serialize(record)
+        return save(db, record, payload, False)
 
     def delete_record(org_id: int, record_id: int, member: Membership = Depends(writable_workspace),
                       db: Session = Depends(get_db)):
-        db.delete(find(db, org_id, record_id))
-        save(db)
+        record = find(db, org_id, record_id)
+        if getattr(record, "posting_key", None) or getattr(record, "settled_amount", None):
+            raise HTTPException(409, "Linked payments cannot be deleted independently.")
+        try:
+            db.delete(record)
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "This record is still in use.")
 
     router.add_api_route(f"/{path}", list_records, methods=["GET"], name=f"list_{path}")
     router.add_api_route(f"/{path}", create_record, methods=["POST"], status_code=201, name=f"create_{path}")
@@ -185,7 +201,7 @@ def analytics(org_id: int, member: Membership = Depends(workspace_member), db: S
 @router.get("/risk-intelligence")
 def risk_intelligence(org_id: int, member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):
     from app.modules.intelligence.workspace import workspace_risk
-    return workspace_risk(db, org_id, date.today())
+    return workspace_risk(db, org_id, business_today())
 
 
 class CsvImport(Record):

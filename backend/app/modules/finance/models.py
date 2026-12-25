@@ -83,6 +83,7 @@ class Transaction(Base):
     __tablename__ = "transactions"
 
     __table_args__ = (
+        UniqueConstraint("organization_id", "posting_key", name="uq_tx_posting"),
         ForeignKeyConstraint(
             ["organization_id", "account_id"],
             [
@@ -122,6 +123,12 @@ class Transaction(Base):
         BigInteger,
         nullable=False
     )
+
+    budget_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("budget_items.id", name="fk_tx_budget_id", ondelete="RESTRICT"))
+    payment_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("expected_payments.id", name="fk_tx_payment_id", ondelete="RESTRICT"))
+    posting_key: Mapped[str | None] = mapped_column(String(36))
 
     transaction_type: Mapped[str] = mapped_column(
         String(20),
@@ -214,6 +221,10 @@ class ExpectedPayment(Base):
 
     issued_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     received_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    settled_amount: Mapped[Decimal] = mapped_column(
+        Numeric(19, 4), nullable=False, server_default="0", default=Decimal("0")
+    )
 
     status: Mapped[str] = mapped_column(
         String(20),

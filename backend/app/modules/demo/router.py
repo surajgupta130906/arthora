@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.dates import business_today
 from app.database.session import get_db
 from app.modules.organizations.models import Organization
 
@@ -146,5 +147,5 @@ def intelligence(db: Session = Depends(get_db)):
     organization = get_demo_org(db)
     opening, events = build_forecast_events(db, organization.id)
     return demo_intelligence(
-        date.today(), opening, events, get_expected_payments(db, organization.id)
+        business_today(), opening, events, get_expected_payments(db, organization.id)
     )
