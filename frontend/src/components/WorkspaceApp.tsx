@@ -1,3 +1,5 @@
+import { expenseQuery, type Query } from "../lib/recordQuery";
+import RecordList from "./RecordList";
 import { useEffect, useState, type FormEvent } from "react";
 import axios from "axios";
 import {
@@ -44,6 +46,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   const [identity, setIdentity] = useState<WorkspaceIdentity | null>(null);
   const [register, setRegister] = useState(false);
   const [orgId, setOrgId] = useState<number | null>(null);
+  const [preset, setPreset] = useState<Query>();
   const [page, setPage] = useState<Page>("Overview");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -84,10 +87,15 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
     catch { setError("Local session cleared. Server sign-out could not be confirmed."); }
     finally {
       sessionStorage.removeItem("arthora-session"); setToken(""); setIdentity(null);
-      setOrgId(null); setAccounts([]); setPage("Overview");
+      setOrgId(null); setAccounts([]); setPreset(undefined); setPage("Overview");
     }
   }
-  function navigate(next: Page) { setPage(next); setError(""); }
+  function navigate(next: Page, filter?: Query) {
+    setPreset(filter);
+    setPage(next);
+    setError("");
+    window.scrollTo(0, 0);
+  }
 
   if (!identity || !orgId) return <main className="ws-auth">
     <section className="ws-auth-card">
@@ -126,7 +134,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
           {page === "Overview" && <p>Your business financial position, at a glance.</p>}
         </div></section>
         {error && <div className="ws-alert" role="alert">{error}</div>}
-        {isKind(page) && <Records key={`${orgId}-${page}`} token={token} orgId={orgId} kind={page}
+        {isKind(page) && <Records preset={preset} key={`${orgId}-${page}`} token={token} orgId={orgId} kind={page}
           accounts={accounts} onChange={() => setRevision(n => n + 1)} onNavigate={navigate} />}
         {page === "Overview" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />}
         {page === "Forecast" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} forecast />}
@@ -143,8 +151,8 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   </AppShell>;
 }
 
-function Records({ token, orgId, kind, accounts, onChange, onNavigate }: {
-  token: string; orgId: number; kind: RecordKind; accounts: FinancialRecord[];
+function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }: {
+  preset?: Query; token: string; orgId: number; kind: RecordKind; accounts: FinancialRecord[];
   onChange: () => void; onNavigate: (page: Page) => void;
 }) {
   const [records, setRecords] = useState<FinancialRecord[]>([]);
@@ -278,21 +286,18 @@ function Records({ token, orgId, kind, accounts, onChange, onNavigate }: {
           <button type="button" className="ws-secondary" onClick={() => setShowForm(false)}>Cancel</button></div>
       </form>
     </section>}
-    <section className="panel ws-card"><h2>Saved records</h2>
-      {loading ? <p>Loading…</p> : !records.length ? <p className="ws-help">No records yet. Add your first {title} above.</p> :
-        <div className="ws-records">{records.map(r => <article className="ws-record" key={String(r.id)}>
-          <div><strong>{String(r.name ?? r.source_name ?? r.category ?? "Transaction")}</strong>
-            <small>{String(r.transaction_type ?? r.status ?? r.account_type ?? "")} · {String(r.transaction_date ?? r.due_date ?? r.opening_date ?? "")}</small></div>
-          <b>{currency(String(r.amount ?? r.planned_amount ?? r.opening_balance ?? 0))}</b>
-          <div className="ws-row-actions"><button className="ws-link" onClick={() => open(r)}>Edit</button>
-            <button className="ws-link" disabled={busy} onClick={() => remove(r)}>Delete</button></div>
-        </article>)}</div>}
-    </section>
+    {loading ? <p>Loading…</p> : !records.length ? <p className="ws-help">No records yet. Add your first {title} above.</p> :
+      <RecordList preset={preset} kind={kind} records={kind === "transactions" ? records.map(r => ({
+        ...r, account_name: accounts.find(a => a.id === r.account_id)?.name ?? null,
+      })) : records} actions={r => <>
+        <button className="ws-link" onClick={() => open(r)}>Edit</button>
+        <button className="ws-link" disabled={busy} onClick={() => remove(r)}>Delete</button>
+      </>}/>}
   </>;
 }
 
 function Summary({ token, orgId, revision, onNavigate, dark, forecast = false }: {
-  token: string; orgId: number; revision: number; onNavigate: (page: Page) => void; dark: boolean; forecast?: boolean;
+  token: string; orgId: number; revision: number; onNavigate: (page: Page, filter?: Query) => void; dark: boolean; forecast?: boolean;
 }) {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [projection, setProjection] = useState<Forecast | null>(null);
@@ -311,18 +316,16 @@ function Summary({ token, orgId, revision, onNavigate, dark, forecast = false }:
   if (!dashboard || !projection) return <p>Loading cash position…</p>;
   const gap = Number(projection.maximum_funding_gap);
   const metrics = forecast ? [
-    ["Cash today", projection.opening_balance], ["Expected receipts", projection.total_inflow],
-    ["Scheduled expenses", projection.total_outflow], ["Projected closing cash", projection.closing_balance],
+    ["Cash today", projection.opening_balance, "Opening balance"], ["Expected receipts", projection.total_inflow, "Pending payments"],
+    ["Scheduled expenses", projection.total_outflow, "Upcoming bills"], ["Projected closing cash", projection.closing_balance, "After scheduled activity"],
   ] as const : [
-    ["Cash available", dashboard.available_cash], ["Expected receipts", dashboard.expected_inflow],
-    ["Planned bills", dashboard.planned_expenses], ["Projected closing cash", dashboard.projected_balance],
+    ["Cash available", dashboard.available_cash, `${dashboard.accounts.length} cash accounts`], ["Expected receipts", dashboard.expected_inflow, "Pending payments"],
+    ["Planned bills", dashboard.planned_expenses, "Upcoming expenses"], ["Projected closing cash", dashboard.projected_balance, "After scheduled activity"],
   ] as const;
   return <>
-    <p className="ws-intro">{forecast
-      ? "See how scheduled receipts and bills affect your cash over time."
-      : "A clear view of your business cash and upcoming commitments."}</p>
-    <div className="metrics-grid">{metrics.map(([name, amount]) => <MetricCard key={name}
-      label={name} value={currency(amount)} detail={forecast ? "Scheduled cash movements" : "Current workspace"} />)}</div>
+
+    <div className="metrics-grid">{metrics.map(([name, amount, detail]) => <MetricCard key={name}
+      label={name} value={currency(amount)} detail={detail} />)}</div>
     <div className={forecast ? "ws-chart-full" : "analytics-grid"}>
       <section className="panel">
         <div className="panel-heading"><div><h2>Future cash balance</h2><p>Scheduled future cash movements</p></div><ChartNoAxesCombined size={22}/></div>
@@ -330,7 +333,8 @@ function Summary({ token, orgId, revision, onNavigate, dark, forecast = false }:
       </section>
       {!forecast && <section className="panel">
         <div className="panel-heading"><div><h2>Where your money goes</h2><p>Last 30 days</p></div><BarChart3 size={22}/></div>
-        {dashboard.expense_categories.length ? <ExpenseChart categories={dashboard.expense_categories} dark={dark}/>
+        {dashboard.expense_categories.length ? <ExpenseChart categories={dashboard.expense_categories} dark={dark}
+          onView={category => onNavigate("transactions", expenseQuery(category, dashboard))}/>
           : <p className="ws-help">Record expenses to see your spending breakdown.</p>}
       </section>}
     </div>

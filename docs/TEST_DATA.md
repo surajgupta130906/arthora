@@ -149,3 +149,29 @@ The dataset deliberately contains a cancelled order, paid and cancelled bills,
 a recurring flag, a new customer without history, variable historical delays,
 and a spending outlier. No bank connection, genuine personal data or real
 business payment is used.
+
+## Iteration 2 · Record lists and interactive charts
+
+Use the full seeded workspace before editing the test records. The following
+checks use the date on which the dataset was created.
+
+| Screen | Action | Expected result |
+| --- | --- | --- |
+| Transactions | Open the list and move to page 2 | 231 records, 15 per page. Page 2 starts at 16. |
+| Transactions | Choose Oldest first | The earliest transaction appears first, on page 1. Recently added uses insertion order even for backdated entries. |
+| Transactions | Filter to Transport and choose Highest amount | Six matches. The ₹10,000 exceptional freight expense is first. Searching for freight leaves one. |
+| Transactions | Set both dates to D−6 | The range includes both boundaries. Reversing the dates shows a validation message. |
+| Customer payments | Choose Pending and Oldest first | Four matches. Ganga Retail is due first. |
+| Budgets & bills | Choose Critical | Only Supplier payment and Staff wages remain. |
+| Cash accounts | Filter by Cash | Only Cash counter remains. Account dates refer to opening dates. |
+| Overview | Select Inventory in the donut or legend, then View transactions | One ₹45,000 outflow from the last 30 days. Reset restores the full list. |
+| Cash forecast | Select 7D, 30D, 60D and All | Closing cash is ₹1,20,000, ₹50,000, ₹70,000 and ₹70,000 respectively. |
+| Decision Lab | Compare the two 15-day delays above, then inspect D+15 | Delayed closing cash is −₹90,000. The original plan shows ₹90,000. |
+
+The range buttons change the chart only. They include the end date and carry
+the last daily balance forward on dates without entries. Summary cards and
+the full timeline retain the entire schedule. The graph shows each day's
+closing cash. Use the timeline to check individual movements on the same day.
+
+In the frontend directory, run `node --test tests/records-and-charts.test.mjs`
+with Node 24 for the query and forecast window tests.

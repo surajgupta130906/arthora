@@ -94,10 +94,7 @@ def run_forecast(db: Session, org_id: int):
         org_id
     )
 
-    return calculate_forecast(
-        opening_balance,
-        events
-    )
+    return {"as_of": date.today(), **calculate_forecast(opening_balance, events)}
 
 
 def run_delay_scenario(
@@ -146,11 +143,13 @@ def run_multiple_delay_scenario(
 
     try:
 
-        return simulate_multiple_payment_delays(
+        result = simulate_multiple_payment_delays(
             opening_balance,
             events,
             delays
         )
+        result["baseline"]["as_of"] = result["scenario"]["as_of"] = date.today()
+        return result
 
     except ValueError as error:
 

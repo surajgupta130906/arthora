@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { selectRecords, initialQuery, expenseQuery } from "../src/lib/recordQuery.ts";
+import { forecastWindow } from "../src/lib/forecastWindow.ts";
+
+const rows = [
+  {id: 20, transaction_date: "2026-12-04", amount: "9", category: "Transport", transaction_type: "outflow"},
+  {id: 21, transaction_date: "2026-12-05", amount: "100", category: "Transport", transaction_type: "outflow", description: "Freight"},
+  {id: 22, transaction_date: "2026-12-05", amount: "20.25", category: "Sales", transaction_type: "inflow"},
+  {id: 23, transaction_date: "2026-10-03", amount: "31", category: "Transport", transaction_type: "outflow"},
+];
+const run = patch => selectRecords(rows, "transactions", {...initialQuery("transactions"), ...patch}).map(r => r.id);
+test("sorts same-day ties consistently and keeps source order intact", () => {
+  assert.deepEqual(run({}), [22,21,20,23]);
+  assert.deepEqual(run({sort:"oldest"}), [23,20,21,22]);
+  assert.deepEqual(run({sort:"highest"}), [21,23,22,20]);
+  assert.deepEqual(run({sort:"lowest"}), [20,22,23,21]);
+  assert.deepEqual(run({sort:"added"}), [23,22,21,20]);
+  assert.deepEqual(rows.map(r=>r.id), [20,21,22,23]);
+});
+test("expense drill-down matches the inclusive period and combines with text search", () => {
+  const query = expenseQuery("Transport", {period_start:"2026-12-04", period_end:"2026-12-05"});
+  assert.deepEqual(run(query), [21,20]);
+  assert.deepEqual(run({...query, search:"  FREIGHT "}), [21]);
+  assert.deepEqual(run({...query, until:"2026-11-01"}), []);
+});
+test("payments use due dates, bills use planned amounts, accounts use opening dates", () => {
+  const records = [
+    { id:1, due_date:"2026-02-01", opening_date:"2026-01-01", planned_amount:200, status:"pending" },
+    { id:2, due_date:"2026-01-01", opening_date:"2026-02-01", planned_amount:100, status:"received" },
+  ];
+  const ids = (kind, opts={})=>selectRecords(records,kind,{...initialQuery(kind), ...opts}).map(r=>r.id);
+  assert.deepEqual(ids("expected-payments"), [1,2]);
+  assert.deepEqual(ids("expected-payments",{filters:{status:"pending"}}), [1]);
+  assert.deepEqual(ids("budgets",{sort:"highest"}), [1,2]);
+  assert.deepEqual(ids("accounts"), [2,1]);
+});
+test("window includes boundary dates, uses last daily balance and aligns scenarios", () => {
+  const plan = {opening_balance:100, timeline:[
+    {date:"2027-01-01",projected_balance:200}, {date:"2027-01-01",projected_balance:50},
+    {date:"2027-01-02",projected_balance:-10},
+  ]};
+  const original = {opening_balance:100, timeline:[{date:"2026-12-31",projected_balance:10}]};
+  const data = forecastWindow("2026-12-25", 7, plan, original);
+  assert.deepEqual(data.dates, ["2026-12-25","2026-12-31","2027-01-01"]);
+  assert.deepEqual(data.values, [100,100,50]);
+  assert.deepEqual(data.original, [100,10,10]);
+  assert.deepEqual(forecastWindow("2026-12-25", 30, plan).values, [100,50,-10,-10]);
+  assert.deepEqual(forecastWindow("2026-12-25", 0, {opening_balance:0,timeline:[]}).values, [0]);
+});

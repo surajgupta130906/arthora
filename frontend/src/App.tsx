@@ -1,3 +1,5 @@
+import { expenseQuery, type Query } from "./lib/recordQuery";
+import RecordList from "./components/RecordList";
 import { useEffect, useState } from "react";
 
 import {
@@ -5,7 +7,6 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   ArrowRight,
-  Wallet,
   ChartNoAxesCombined,
   FlaskConical,
   Sun,
@@ -80,6 +81,7 @@ export default function App() {
     () => localStorage.getItem("theme") !== "light"
   );
 
+  const [preset, setPreset] = useState<Query>();
   const [page, setPage] = useState<Page>("Overview");
 
   const [workspace, setWorkspace] =
@@ -96,7 +98,6 @@ export default function App() {
   const [simulating, setSimulating] = useState(false);
   const [scenarioError, setScenarioError] = useState("");
 
-  const [filter, setFilter] = useState("all");
 
   useEffect(() => {
     localStorage.setItem("theme", dark ? "dark" : "light");
@@ -186,7 +187,9 @@ export default function App() {
     setSimulating(false);
   }
  }
-  function navigate(nextPage: Page) {
+  function navigate(nextPage: Page, filter?: Query) {
+    setPreset(filter);
+    window.scrollTo(0, 0);
     setPage(nextPage);
   }
 
@@ -409,7 +412,7 @@ export default function App() {
                       </div>
 
                       <ExpenseChart
-                        categories={workspace.dashboard.expense_categories}
+                        categories={workspace.dashboard.expense_categories} onView={category => navigate("Transactions", expenseQuery(category, workspace.dashboard))}
                         dark={dark}
                       />
                     </section>
@@ -468,62 +471,9 @@ export default function App() {
                     </div>
                   </section>
 
-                  <section className="panel">
-                    <div className="panel-heading">
-                      <h2>Transaction history</h2>
-
-                      <select
-                        value={filter}
-                        onChange={(e) => setFilter(e.target.value)}
-                      >
-                        <option value="all">All transactions</option>
-                        <option value="inflow">Inflows</option>
-                        <option value="outflow">Outflows</option>
-                      </select>
-                    </div>
-
-                    <div className="table-wrapper">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Date</th>
-                            <th>Category</th>
-                            <th>Description</th>
-                            <th>Type</th>
-                            <th>Amount</th>
-                          </tr>
-                        </thead>
-
-                        <tbody>
-                          {workspace.transactions
-                            .filter((t) =>
-                              filter === "all" ||
-                              t.transaction_type === filter
-                            )
-                            .map((t) => (
-                              <tr key={t.id}>
-                                <td>{formatDate(t.transaction_date)}</td>
-                                <td>{t.category}</td>
-                                <td>{t.description || "—"}</td>
-                                <td>
-                                  <span className={`status ${t.transaction_type}`}>
-                                    {t.transaction_type}
-                                  </span>
-                                </td>
-                                <td className={
-                                  t.transaction_type === "inflow"
-                                    ? "positive"
-                                    : ""
-                                }>
-                                  {t.transaction_type === "inflow" ? "+" : "−"}
-                                  {currency(t.amount)}
-                                </td>
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
+                  <RecordList kind="transactions" preset={preset} records={workspace.transactions.map(t => ({
+                    ...t, account_name: workspace.dashboard.accounts.find(a => a.id === t.account_id)?.name ?? null,
+                  }))}/>
                 </>
               )}
 
@@ -532,64 +482,19 @@ export default function App() {
                   <section className="page-heading">
                     <div>
                       <div className="eyebrow">INCOMING PAYMENTS</div>
-                      <h1>Expected payments</h1>
+                      <h1>Customer payments</h1>
                       <p>Monitor scheduled incoming funds.</p>
                     </div>
                   </section>
 
-                  <div className="record-grid">
-                    {workspace.payments.map((payment) => (
-                      <article className="panel" key={payment.id}>
-                        <div className="panel-heading">
-                          <Wallet size={23} />
-                          <span className="status">
-                            {payment.status}
-                          </span>
-                        </div>
-
-                        <h3>{payment.source_name}</h3>
-                        <h2 className="record-amount">
-                          {currency(payment.amount)}
-                        </h2>
-
-                        <div className="cash-row">
-                          <span>Source</span>
-                          <strong>{payment.source_type}</strong>
-                        </div>
-
-                        <div className="cash-row">
-                          <span>Due date</span>
-                          <strong>{formatDate(payment.due_date)}</strong>
-                        </div>
-
-                        <div className="cash-row">
-                          <span>Expected date</span>
-                          <strong>{formatDate(payment.expected_date)}</strong>
-                        </div>
-
-                        <button
-                          className="text-button"
-                          disabled={
-                            payment.status !== "pending" || simulating
-                           }
-                          
-                        onClick={() => {
-                          setDelays((current) => ({
-                             ...current,
-                             [payment.id]: 15,
-                          }));
-
-                          setScenario(null);
-                          setScenarioError("");
-                          navigate("Decision Lab");
-                          }}
-                        >
-
-                          Simulate delay <ArrowRight size={16} />
-                        </button>
-                      </article>
-                    ))}
-                  </div>
+                  <RecordList kind="expected-payments" records={workspace.payments.map(p => ({ ...p }))}
+                    actions={payment => payment.status === "pending" && <button className="ws-link" disabled={simulating}
+                      onClick={() => {
+                        setDelays(current => ({ ...current, [Number(payment.id)]: 15 }));
+                        setScenario(null);
+                        setScenarioError("");
+                        navigate("Decision Lab");
+                      }}>Simulate delay <ArrowRight size={16}/></button>}/>
                 </>
               )}
 
@@ -598,7 +503,7 @@ export default function App() {
                   <section className="page-heading">
                     <div>
                       <div className="eyebrow">FINANCIAL PLANNING</div>
-                      <h1>Budgets & upcoming expenses</h1>
+                      <h1>Budgets & bills</h1>
                       <p>Review upcoming planned expenditure.</p>
                     </div>
                   </section>
@@ -616,39 +521,7 @@ export default function App() {
                     />
                   </div>
 
-                  <section className="panel">
-                    <h2>Upcoming expenses</h2>
-
-                    <div className="table-wrapper">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Obligation</th>
-                            <th>Due date</th>
-                            <th>Priority</th>
-                            <th>Recurring</th>
-                            <th>Amount</th>
-                          </tr>
-                        </thead>
-
-                        <tbody>
-                          {workspace.budgets.map((item) => (
-                            <tr key={item.id}>
-                              <td>{item.name}</td>
-                              <td>{formatDate(item.due_date)}</td>
-                              <td>
-                                <span className={`status ${item.priority}`}>
-                                  {item.priority}
-                                </span>
-                              </td>
-                              <td>{item.is_recurring ? "Yes" : "No"}</td>
-                              <td>{currency(item.planned_amount)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
+                  <RecordList kind="budgets" records={workspace.budgets.map(b => ({ ...b }))}/>
                 </>
               )}
 
@@ -801,18 +674,14 @@ export default function App() {
               {page === "Cash accounts" && <>
                 <section className="page-heading"><div><div className="eyebrow">CASH MANAGEMENT</div>
                   <h1>Cash accounts</h1><p>Balances in your fictional business accounts.</p></div></section>
-                <section className="panel"><h2>Account balances</h2>
-                  {workspace.dashboard.accounts.map(account => <div className="cash-row" key={account.id}>
-                    <Landmark size={19}/><span>{account.name}</span><strong>{currency(account.balance)}</strong>
-                  </div>)}
-                </section>
+                <RecordList kind="accounts" records={workspace.dashboard.accounts.map(a => ({ ...a, account_type: a.type }))}/>
               </>}
               {page === "Insights" && <>
                 <section className="page-heading"><div><div className="eyebrow">FINANCIAL INTELLIGENCE</div>
                   <h1>Business insights</h1><p>Explore spending patterns and payment risk.</p></div></section>
                 <div className="analytics-grid"><section className="panel">
                   <div className="panel-heading"><div><h2>Where your money goes</h2><p>Last 30 days</p></div></div>
-                  <ExpenseChart categories={workspace.dashboard.expense_categories} dark={dark}/>
+                  <ExpenseChart categories={workspace.dashboard.expense_categories} onView={category => navigate("Transactions", expenseQuery(category, workspace.dashboard))} dark={dark}/>
                 </section><IntelligencePanel payments={workspace.payments}/></div>
               </>}
               {page === "Profile" && <>

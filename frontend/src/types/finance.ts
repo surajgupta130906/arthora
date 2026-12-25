@@ -77,6 +77,7 @@ export interface AffectedObligation {
 }
 
 export interface Forecast {
+  as_of?: string;
   opening_balance: Money;
   closing_balance: Money;
   total_inflow: Money;

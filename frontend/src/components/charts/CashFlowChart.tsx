@@ -1,225 +1,90 @@
-
 import { useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import ReactECharts from "echarts-for-react";
 import type { EChartsOption } from "echarts";
-
 import type { Forecast } from "../../types/finance";
-import { currency, compactMoney } from "../../lib/format";
+import { currency, compactMoney, formatDate } from "../../lib/format";
+import { forecastWindow } from "../../lib/forecastWindow";
 
-interface Props {
-  forecast: Forecast;
-  baseline?: Forecast;
-  dark?: boolean;
-}
-
-export default function CashFlowChart({
-  forecast,
-  baseline,
-  dark = true,
-}: Props) {
-  const [today] = useState(() => new Date());
-
-  const startDate = [
-    today.getFullYear(),
-    String(today.getMonth() + 1).padStart(2, "0"),
-    String(today.getDate()).padStart(2, "0"),
-  ].join("-");
-
-  const dates = Array.from(
-    new Set([
-      startDate,
-      ...forecast.timeline.map((event) => event.date),
-      ...(baseline?.timeline.map(
-        (event) => event.date
-      ) ?? []),
-    ])
-  ).sort();
-
-  function balances(
-    data: Forecast
-  ): [number, number][] {
-    let balance = Number(data.opening_balance);
-    let index = 0;
-
-    return dates.map((date) => {
-      while (
-        index < data.timeline.length &&
-        data.timeline[index].date <= date
-      ) {
-        balance = Number(
-          data.timeline[index].projected_balance
-        );
-
-        index++;
-      }
-
-      return [
-        new Date(`${date}T00:00:00`).getTime(),
-        balance,
-      ];
-    });
-  }
-
-  const foreground = dark ? "#a3a3a3" : "#64748b";
-  const border = dark ? "#292929" : "#e2e8f0";
-  const accent = dark ? "#a94e5d" : "#2563eb";
-
-  const option: EChartsOption = {
+export default function CashFlowChart({ forecast, baseline, dark = true }: {
+  forecast: Forecast; baseline?: Forecast; dark?: boolean;
+}) {
+  const [days, setDays] = useState(0);
+  const [picked, setPicked] = useState("");
+  const [today] = useState(() => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" }));
+  const { dates, values, original } = forecastWindow(forecast.as_of ?? today, days, forecast, baseline);
+  const index = dates.includes(picked) ? dates.indexOf(picked) : dates.length - 1;
+  const events = forecast.timeline.filter(e => e.date === dates[index]);
+  const timestamps = dates.map(date => new Date(date + "T00:00:00").getTime());
+  const foreground = dark ? "#b4b5bf" : "#526078";
+  const border = dark ? "#313136" : "#dce4ee";
+  const accent = dark ? "#40d9c1" : "#2563eb";
+  const comparison = dark ? "#c4a0ff" : "#8b45da";
+  const options: EChartsOption = {
+    animation: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     animationDuration: 400,
-
     tooltip: {
-      trigger: "axis",
-      backgroundColor: dark ? "#1c1c1c" : "#ffffff",
-      borderColor: border,
-      textStyle: {
-        color: dark ? "#f5f5f5" : "#0f172a",
-      },
-      valueFormatter: (value) =>
-        currency(Number(value)),
-    },
-
-    legend: {
-      show: Boolean(baseline),
-      textStyle: {
-        color: foreground,
+      trigger: "axis", confine: true, renderMode: "richText",
+      backgroundColor: dark ? "#202027" : "#fff", borderColor: border,
+      textStyle: { color: dark ? "#f5f5f5" : "#0f172a", fontSize: 12 },
+      axisPointer: { snap: true, lineStyle: { color: foreground, type: "dashed" } },
+      formatter: params => {
+        const points = Array.isArray(params) ? params : [params];
+        if (!points.length) return "";
+        const i = points[0].dataIndex;
+        return [formatDate(dates[i]), ...points.map(p =>
+          p.seriesName + "   " + currency((p.value as number[])[1]))].join("\n");
       },
     },
-
-    grid: {
-      left: 15,
-      right: 20,
-      top: 45,
-      bottom: 25,
-      containLabel: true,
-    },
-
+    legend: { show: Boolean(baseline), top: 0, textStyle: { color: foreground, fontSize: 11 } },
+    grid: { left: 6, right: 18, top: baseline ? 48 : 20, bottom: 15, containLabel: true },
     xAxis: {
-      type: "time",
-
-      axisLabel: {
-        color: foreground,
-        formatter: (value: number) =>
-          new Date(value).toLocaleDateString(
-            "en-IN",
-            {
-              day: "numeric",
-              month: "short",
-            }
-          ),
-      },
-
-      axisLine: {
-        lineStyle: {
-          color: border,
-        },
-      },
+      type: "time", min: timestamps[0], max: timestamps.at(-1), splitNumber: 5,
+      axisLabel: { hideOverlap: true, color: foreground, fontSize: 11,
+        formatter: (v: number) => new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) },
+      axisLine: { onZero: false, lineStyle: { color: border } },
     },
-
     yAxis: {
-      type: "value",
-
-      axisLabel: {
-        color: foreground,
-        formatter: (value: number) =>
-          `${value < 0 ? "−" : ""}₹${compactMoney(
-            Math.abs(value)
-          )}`,
-      },
-
-      splitLine: {
-        lineStyle: {
-          color: border,
-        },
-      },
+      type: "value", splitNumber: 4,
+      axisLabel: { color: foreground, fontSize: 11, formatter: (v: number) =>
+        (v < 0 ? "−" : "") + "₹" + compactMoney(Math.abs(v)) },
+      splitLine: { lineStyle: { color: border, type: "dashed" } },
     },
-
-    series: [
-      {
-        name: baseline
-          ? "With payment delays"
-          : "Expected cash balance",
-
-        type: "line",
-        step: "end",
-        data: balances(forecast),
-        symbolSize: 6,
-
-        lineStyle: {
-          width: 3,
-          color: accent,
-        },
-
-        itemStyle: {
-          color: accent,
-        },
-
-        areaStyle: {
-          color: {
-            type: "linear",
-            x: 0,
-            y: 0,
-            x2: 0,
-            y2: 1,
-            colorStops: [
-              {
-                offset: 0,
-                color: dark
-                  ? "rgba(128,51,62,0.35)"
-                  : "rgba(37,99,235,0.20)",
-              },
-              {
-                offset: 1,
-                color: "rgba(128,51,62,0)",
-              },
-            ],
-          },
-        },
-
-        markLine: {
-          silent: true,
-          symbol: "none",
-          data: [{ yAxis: 0 }],
-
-          lineStyle: {
-            color: "#ef4444",
-            type: "dashed",
-          },
-
-          label: {
-            formatter: "₹0",
-            color: foreground,
-          },
-        },
-      },
-
-      ...(baseline
-        ? [
-            {
-              name: "Original plan",
-              type: "line" as const,
-              step: "end" as const,
-              data: balances(baseline),
-              symbol: "none",
-
-              lineStyle: {
-                color: "#64748b",
-                type: "dashed" as const,
-                width: 2,
-              },
-            },
-          ]
-        : []),
-    ],
+    series: [{
+      name: baseline ? "With delays" : "Cash balance", type: "line", step: "end",
+      data: values.map((v, i) => [timestamps[i], v]), symbol: "circle",
+      symbolSize: (_, p) => p.dataIndex === index ? 11 : dates.length > 50 ? 3 : 7,
+      lineStyle: { width: 3, color: accent }, itemStyle: { color: accent },
+      areaStyle: { color: {
+        type: "linear", x: 0, y: 0, x2: 0, y2: 1,
+        colorStops: [{ offset: 0, color: accent + "65" }, { offset: 1, color: accent + "04" }],
+      } },
+      markLine: { silent: true, symbol: "none", data: [{ yAxis: 0 }],
+        lineStyle: { color: "#ef5969", type: "dashed" }, label: { show: false } },
+    }, ...(original ? [{
+      name: "Original plan", type: "line" as const, step: "end" as const, symbol: "none",
+      data: original.map((v, i) => [timestamps[i], v]),
+      lineStyle: { color: comparison, type: "dashed" as const, width: 2 }, itemStyle: { color: comparison },
+    }] : [])],
   };
-
-  return (
-    <ReactECharts
-      option={option}
-      notMerge
-      style={{
-        height: 320,
-        width: "100%",
-      }}
-    />
-  );
+  return <div className="projection">
+    <div className="chart-ranges" role="group" aria-label="Chart time range">
+      {[7, 30, 60, 0].map(range => <button key={range} aria-pressed={days === range}
+        onClick={() => { setDays(range); setPicked(""); }}>{range ? range + "D" : "All"}</button>)}
+    </div>
+    {dates.length === 1 ? <p className="ws-help">No future dates scheduled. Add a receipt or bill to see the trend.</p> :
+      <ReactECharts option={options} notMerge style={{height: 280}} onEvents={{
+        click: (p: { dataIndex: number }) => { if (dates[p.dataIndex]) setPicked(dates[p.dataIndex]); },
+      }}/>}
+    <div className="chart-inspector">
+      <button aria-label="Previous chart date" disabled={!index} onClick={() => setPicked(dates[index-1])}><ChevronLeft size={18}/></button>
+      <div aria-live="polite">
+        <small>{formatDate(dates[index])} · Closing cash</small>
+        <strong className={values[index] < 0 ? "negative" : ""}>{currency(values[index])}</strong>
+        {original && <small>Original plan {currency(original[index])}</small>}
+        {events.map(e => <small key={e.event_id}>{e.name} · {e.type === "inflow" ? "+" : "−"}{currency(e.amount)}</small>)}
+      </div>
+      <button aria-label="Next chart date" disabled={index === dates.length - 1} onClick={() => setPicked(dates[index+1])}><ChevronRight size={18}/></button>
+    </div>
+  </div>;
 }

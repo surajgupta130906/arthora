@@ -185,6 +185,8 @@ def get_dashboard(db: Session, org_id: int):
                 "id": account.id,
                 "name": account.name,
                 "type": account.account_type,
+                "opening_date": account.opening_date,
+                "is_active": account.is_active,
                 "balance": balances.get(account.id, ZERO),
             }
             for account in accounts
