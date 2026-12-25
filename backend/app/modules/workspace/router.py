@@ -1,5 +1,6 @@
 """Authenticated, organization-scoped financial records."""
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 from typing import Literal
 
@@ -31,6 +32,10 @@ class AccountInput(Record):
     is_active: bool = True
 
 
+def business_today() -> date:
+    return datetime.now(ZoneInfo("Asia/Kolkata")).date()
+
+
 class TransactionInput(Record):
     account_id: int = Field(gt=0)
     transaction_type: Literal["inflow", "outflow"]
@@ -38,6 +43,12 @@ class TransactionInput(Record):
     amount: Decimal = Field(gt=0, max_digits=19, decimal_places=4)
     description: str | None = Field(default=None, max_length=500)
     transaction_date: date
+
+    @model_validator(mode="after")
+    def check_actual_date(self):
+        if self.transaction_date > business_today():
+            raise ValueError("An actual transaction cannot be dated in the future")
+        return self
 
 
 class PaymentInput(Record):
@@ -60,6 +71,10 @@ class PaymentInput(Record):
             raise ValueError("Invalid received date")
         if self.status == "received" and not self.received_date:
             raise ValueError("Received payments require a received date")
+        if self.received_date and self.received_date > business_today():
+            raise ValueError("A received payment cannot have a future receipt date")
+        if self.issued_date and self.expected_date < self.issued_date:
+            raise ValueError("Expected date must not precede the issue date")
         return self
 
 
@@ -90,6 +105,8 @@ def install_records(path: str, model, schema):
                 FinancialAccount.id == payload.account_id, FinancialAccount.organization_id == org_id))
             if account is None:
                 raise HTTPException(404, "Account not found")
+            if not account.is_active:
+                raise HTTPException(422, "Select an active account")
             if payload.transaction_date < account.opening_date:
                 raise HTTPException(422, "Transaction predates account opening")
 
@@ -205,7 +222,7 @@ def import_transactions(org_id: int, payload: CsvImport,
             except ValidationError:
                 raise HTTPException(422, f"Invalid transaction at CSV row {line}")
             account = accounts.get(item.account_id)
-            if not account or item.transaction_date < account.opening_date:
+            if not account or not account.is_active or item.transaction_date < account.opening_date:
                 raise HTTPException(422, f"Invalid account or date at CSV row {line}")
             if key(item) in existing:
                 raise HTTPException(409, f"Duplicate transaction at CSV row {line}")

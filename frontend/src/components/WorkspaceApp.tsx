@@ -1,235 +1,460 @@
 import { useEffect, useState, type FormEvent } from "react";
+import axios from "axios";
+import {
+  Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3, Building2,
+  CalendarDays, ChartNoAxesCombined, CircleHelp, FlaskConical, LayoutDashboard,
+  LogOut, ReceiptText, Settings, Target, Wallet,
+} from "lucide-react";
 import { workspaceClient, type WorkspaceIdentity, type FinancialRecord, type RecordKind } from "../services/workspaceApi";
+import { currency, formatDate } from "../lib/format";
+import type { Dashboard, Forecast, MultipleDelayScenario, PaymentDelay } from "../types/finance";
+import "./WorkspaceApp.css";
 
+type Page = "Overview" | RecordKind | "Forecast" | "Decision Lab" | "Insights" | "Profile";
+const navigation: { page: Page; label: string; icon: typeof Activity }[] = [
+  { page: "Overview", label: "Overview", icon: LayoutDashboard },
+  { page: "accounts", label: "Cash accounts", icon: Wallet },
+  { page: "transactions", label: "Transactions", icon: ReceiptText },
+  { page: "expected-payments", label: "Customer payments", icon: ArrowDownLeft },
+  { page: "budgets", label: "Budgets & bills", icon: CalendarDays },
+  { page: "Forecast", label: "Cash forecast", icon: ChartNoAxesCombined },
+  { page: "Decision Lab", label: "Decision Lab", icon: FlaskConical },
+  { page: "Insights", label: "Insights", icon: BarChart3 },
+  { page: "Profile", label: "Profile", icon: Settings },
+];
+const expenseCategories = ["Inventory", "Rent", "Salaries", "Electricity", "Transport", "Marketing", "Utilities", "Taxes", "Loan repayment", "Other"];
+const incomeCategories = ["Sales", "Customer receipt", "Services", "Interest", "Other income"];
 const kinds: RecordKind[] = ["accounts", "transactions", "expected-payments", "budgets"];
-const fields: Record<RecordKind, { key: string; label: string; type?: string; options?: string[]; optional?: boolean }[]> = {
-  accounts: [
-    { key: "name", label: "Account name" },
-    { key: "account_type", label: "Type", options: ["bank", "cash", "other"] },
-    { key: "opening_balance", label: "Opening balance", type: "number" },
-    { key: "opening_date", label: "Opening date", type: "date" },
-    { key: "is_active", label: "Active", options: ["true", "false"] },
-  ],
-  transactions: [
-    { key: "account_id", label: "Account ID", type: "number" },
-    { key: "transaction_type", label: "Type", options: ["inflow", "outflow"] },
-    { key: "category", label: "Category" },
-    { key: "amount", label: "Amount", type: "number" },
-    { key: "transaction_date", label: "Date", type: "date" },
-    { key: "description", label: "Description", optional: true },
-  ],
-  "expected-payments": [
-    { key: "source_name", label: "Customer or source" },
-    { key: "source_type", label: "Source type" },
-    { key: "amount", label: "Amount", type: "number" },
-    { key: "due_date", label: "Due date", type: "date" },
-    { key: "expected_date", label: "Expected date", type: "date" },
-    { key: "issued_date", label: "Issue date", type: "date", optional: true },
-    { key: "status", label: "Status", options: ["pending", "received", "cancelled"] },
-    { key: "received_date", label: "Received date", type: "date", optional: true },
-    { key: "notes", label: "Notes", optional: true },
-  ],
-  budgets: [
-    { key: "name", label: "Obligation" },
-    { key: "category", label: "Category" },
-    { key: "planned_amount", label: "Amount", type: "number" },
-    { key: "due_date", label: "Due date", type: "date" },
-    { key: "priority", label: "Priority", options: ["normal", "high", "critical", "optional"] },
-    { key: "is_recurring", label: "Recurring", options: ["false", "true"] },
-    { key: "status", label: "Status", options: ["planned", "paid", "cancelled"] },
-  ],
-};
-
-function message(error: unknown) {
-  if (typeof error === "object" && error && "response" in error) {
-    const response = (error as { response?: { data?: { detail?: unknown } } }).response;
-    if (typeof response?.data?.detail === "string") return response.data.detail;
-  }
-  return "The request could not be completed. Check the connection and input.";
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 }
+function errorMessage(error: unknown) {
+  if (axios.isAxiosError(error)) {
+    const detail = error.response?.data?.detail;
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) return detail.map((d: { loc?: (string | number)[]; msg?: string }) =>
+      `${d.loc?.slice(1).join(".") || "Form"}: ${d.msg?.replace(/^Value error, /, "") || "Invalid value"}`).join(" · ");
+    if (!error.response) return "Cannot reach the backend. Check that FastAPI is running.";
+  }
+  return "The request could not be completed. Please try again.";
+}
+function label(page: Page) { return navigation.find(n => n.page === page)?.label ?? page; }
+function isKind(page: Page): page is RecordKind { return kinds.includes(page as RecordKind); }
 
 export default function WorkspaceApp({ onBack }: { onBack: () => void }) {
   const [token, setToken] = useState(() => sessionStorage.getItem("arthora-session") ?? "");
   const [identity, setIdentity] = useState<WorkspaceIdentity | null>(null);
   const [register, setRegister] = useState(false);
-  const [kind, setKind] = useState<RecordKind>("accounts");
   const [orgId, setOrgId] = useState<number | null>(null);
-  const [records, setRecords] = useState<FinancialRecord[]>([]);
+  const [page, setPage] = useState<Page>("Overview");
   const [error, setError] = useState("");
-  const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState<FinancialRecord | null>(null);
-
+  const [revision, setRevision] = useState(0);
+  const [accounts, setAccounts] = useState<FinancialRecord[]>([]);
   useEffect(() => {
     if (!token) return;
     let active = true;
     workspaceClient(token).get<WorkspaceIdentity>("/auth/me").then(({ data }) => {
-      if (!active) return;
-      setIdentity(data);
-      setOrgId(current => current ?? data.workspaces[0]?.id ?? null);
+      if (active) { setIdentity(data); setOrgId(current => current ?? data.workspaces[0]?.id ?? null); }
     }).catch(() => {
       if (active) {
-        sessionStorage.removeItem("arthora-session");
-        setToken(""); setIdentity(null); setOrgId(null);
-        setError("Your session has expired or could not be verified. Please sign in again.");
+        sessionStorage.removeItem("arthora-session"); setToken(""); setIdentity(null); setOrgId(null);
+        setError("Please sign in again to verify your session.");
       }
     });
     return () => { active = false; };
   }, [token]);
-
   useEffect(() => {
-    if (!token || !orgId || !identity) return;
+    if (!token || !orgId) return;
     let active = true;
-    setRecords([]);
-    setEditing(null);
-    workspaceClient(token).get<FinancialRecord[]>(`/workspaces/${orgId}/${kind}`).then(({ data }) => {
-      if (active) setRecords(data);
-    }).catch(e => { if (active) setError(message(e)); });
+    workspaceClient(token).get<FinancialRecord[]>(`/workspaces/${orgId}/accounts`).then(({ data }) => {
+      if (active) setAccounts(data);
+    }).catch(e => { if (active) setError(errorMessage(e)); });
     return () => { active = false; };
-  }, [token, orgId, kind, identity, reload]);
+  }, [token, orgId, revision]);
 
-  async function authenticate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget));
-    setBusy(true); setError("");
+  async function authenticate(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setBusy(true); setError("");
     try {
       const { data } = await workspaceClient("").post<{ access_token: string }>(
-        `/auth/${register ? "register" : "login"}`, values);
-      sessionStorage.setItem("arthora-session", data.access_token);
-      setToken(data.access_token);
-    } catch (e) { setError(message(e)); } finally { setBusy(false); }
+        `/auth/${register ? "register" : "login"}`, Object.fromEntries(new FormData(e.currentTarget)));
+      sessionStorage.setItem("arthora-session", data.access_token); setToken(data.access_token);
+    } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
   }
-
-  async function addRecord(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = Object.fromEntries(new FormData(form));
-    for (const f of fields[kind]) {
-      if (f.optional && values[f.key] === "") delete values[f.key];
-    }
-    setBusy(true); setError("");
-    try {
-      const api = workspaceClient(token);
-      if (editing) await api.put(`/workspaces/${orgId}/${kind}/${editing.id}`, values);
-      else await api.post(`/workspaces/${orgId}/${kind}`, values);
-      form.reset(); setEditing(null); setReload(n => n + 1);
-    } catch (e) { setError(message(e)); } finally { setBusy(false); }
-  }
-
-  async function importCsv(file: File) {
-    if (file.size > 1_000_000) { setError("CSV must be under 1 MB."); return; }
-    setBusy(true); setError("");
-    try {
-      await workspaceClient(token).post(`/workspaces/${orgId}/transactions/import`, { csv_text: await file.text() });
-      setReload(n => n + 1);
-    } catch (e) { setError(message(e)); } finally { setBusy(false); }
-  }
-
-  async function removeRecord(record: FinancialRecord) {
-    if (!window.confirm("Delete this financial record?")) return;
-    setError("");
-    try {
-      await workspaceClient(token).delete(`/workspaces/${orgId}/${kind}/${record.id}`);
-      setEditing(null); setReload(n => n + 1);
-    } catch (e) { setError(message(e)); }
-  }
-
   async function logout() {
     try { await workspaceClient(token).post("/auth/logout"); }
-    catch { setError("Local session cleared. Server revocation could not be confirmed."); }
+    catch { setError("Local session cleared. Server sign-out could not be confirmed."); }
     finally {
-      sessionStorage.removeItem("arthora-session");
-      setToken(""); setIdentity(null); setOrgId(null); setRecords([]);
+      sessionStorage.removeItem("arthora-session"); setToken(""); setIdentity(null);
+      setOrgId(null); setAccounts([]); setPage("Overview");
     }
   }
+  function navigate(next: Page) { setPage(next); setError(""); }
 
-  return <main className="workspace-editor">
-    <section className="panel">
-      <button className="text-button" onClick={onBack}>← Back to Arthora</button>
-      <h1>Business workspace</h1>
-      {error && <p role="alert">{error}</p>}
-      {!token ? <>
-        <h2>{register ? "Create an account" : "Sign in"}</h2>
-        <form onSubmit={authenticate} className="workspace-form">
-          <label>Email<input name="email" type="email" required /></label>
-          <label>Password<input name="password" type="password" minLength={12} maxLength={128} required /></label>
+  if (!identity || !orgId) return <main className="ws-auth">
+    <section className="ws-auth-card">
+      <div className="ws-mark"><Activity size={22}/> ARTHORA</div>
+      <h1>{token ? "Opening workspace" : register ? "Create your business workspace" : "Sign in to your workspace"}</h1>
+      <p>Manage cash, upcoming payments and business decisions in one place.</p>
+      {error && <div className="ws-alert" role="alert">{error}</div>}
+      {!token && <>
+        <form className="ws-form" onSubmit={authenticate}>
+          <label>Email address<input name="email" type="email" autoComplete="email" required /></label>
+          <label>Password<input name="password" type="password" minLength={12} maxLength={128}
+            autoComplete={register ? "new-password" : "current-password"} required /></label>
           {register && <>
             <label>Full name<input name="full_name" maxLength={100} required /></label>
             <label>Business name<input name="organization_name" maxLength={150} required /></label>
           </>}
-          <button className="primary-button" disabled={busy}>{register ? "Register" : "Sign in"}</button>
+          <button className="ws-primary" disabled={busy}>{register ? "Create workspace" : "Sign in"} <ArrowRight size={16}/></button>
         </form>
-        <button className="text-button" onClick={() => { setRegister(!register); setError(""); }}>
-          {register ? "Already registered? Sign in" : "Create an account"}
+        <button className="ws-link" onClick={() => { setRegister(!register); setError(""); }}>
+          {register ? "Already registered? Sign in" : "New business? Create an account"}
         </button>
-      </> : !identity ? <p>Loading workspace…</p> : <>
-        <p>{identity.full_name} · {identity.email}</p>
-        <label>Business <select value={orgId ?? ""} onChange={e => setOrgId(Number(e.target.value))}>
-          {identity.workspaces.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
-        </select></label>
-        <button className="text-button" onClick={logout}>Sign out</button>
       </>}
+      <button className="ws-link" onClick={onBack}>← Back to Arthora home</button>
     </section>
-    {identity && orgId && <>
-      <WorkspaceIntelligence key={orgId} token={token} orgId={orgId} />
-      <section className="panel">
-        <h2>Financial records</h2>
-        <div className="workspace-tabs">{kinds.map(k => <button key={k} className="text-button"
-          aria-pressed={kind === k} onClick={() => { setKind(k); setError(""); }}>{k}</button>)}</div>
-        {kind === "transactions" && <label>Import transaction CSV
-          <input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => {
-            const file = e.target.files?.[0];
-            if (file) void importCsv(file);
-            e.target.value = "";
-          }} />
-        </label>}
-        <form key={`${kind}-${editing?.id ?? "new"}`} onSubmit={addRecord} className="workspace-form">
-          {fields[kind].map(f => <label key={f.key}>{f.label}
-            {f.options ? <select name={f.key} defaultValue={String(editing?.[f.key] ?? f.options[0])}>{f.options.map(o => <option key={o}>{o}</option>)}</select>
-              : <input name={f.key} type={f.type ?? "text"} step={f.type === "number" ? "any" : undefined} defaultValue={String(editing?.[f.key] ?? "")} required={!f.optional} />}
-          </label>)}
-          <button className="primary-button" disabled={busy}>{editing ? "Save changes" : "Add record"}</button>
-          {editing && <button type="button" className="text-button" onClick={() => setEditing(null)}>Cancel edit</button>}
-        </form>
-      </section>
-      <section className="panel"><h2>Saved records</h2>
-        {records.length === 0 ? <p>No records yet.</p> :
-          <div className="table-wrapper"><table><thead><tr>
-            {["id", ...fields[kind].map(f => f.key)].map(k => <th key={k}>{k.replaceAll("_", " ")}</th>)}
-            <th>Actions</th>
-          </tr></thead><tbody>{records.map(r => <tr key={String(r.id)}>
-            {["id", ...fields[kind].map(f => f.key)].map(k => <td key={k}>{String(r[k] ?? "—")}</td>)}
-            <td><button className="text-button" onClick={() => setEditing(r)}>Edit</button>
-              <button className="text-button" onClick={() => removeRecord(r)}>Delete</button></td>
-          </tr>)}</tbody></table></div>}
-      </section>
-    </>}
+  </main>;
+
+  const org = identity.workspaces.find(w => w.id === orgId);
+  return <main className="ws-shell">
+    <aside className="ws-sidebar">
+      <div className="ws-mark"><Activity size={24}/> ARTHORA</div>
+      <div className="ws-business"><Building2 size={19}/><div><strong>{org?.name}</strong><small>{org?.role}</small></div></div>
+      <nav aria-label="Business navigation">{navigation.map(({ page: p, label: title, icon: Icon }) =>
+        <button key={p} className={page === p ? "ws-nav-active" : ""} aria-current={page === p ? "page" : undefined}
+          onClick={() => navigate(p)}><Icon size={18}/><span>{title}</span></button>)}</nav>
+      <button className="ws-link" onClick={onBack}>Arthora home</button>
+    </aside>
+    <section className="ws-content">
+      <header className="ws-top"><div><small>BUSINESS WORKSPACE</small><strong>{org?.name}</strong></div>
+        <button className="ws-profile" onClick={() => navigate("Profile")}>{identity.full_name} <Settings size={16}/></button>
+      </header>
+      <div className="ws-body">
+        <div className="ws-heading"><div><small>WORKSPACE</small><h1>{label(page)}</h1></div></div>
+        {error && <div className="ws-alert" role="alert">{error}</div>}
+        {isKind(page) && <Records key={`${orgId}-${page}`} token={token} orgId={orgId} kind={page}
+          accounts={accounts} onChange={() => setRevision(n => n + 1)} onNavigate={navigate} />}
+        {page === "Overview" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} />}
+        {page === "Forecast" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} forecast />}
+        {page === "Decision Lab" && <Decision key={orgId} token={token} orgId={orgId} onNavigate={navigate} />}
+        {page === "Insights" && <Insights key={orgId} token={token} orgId={orgId} />}
+        {page === "Profile" && <section className="ws-card ws-form">
+          <h2>Account details</h2><p>{identity.full_name}</p><p>{identity.email}</p>
+          <label>Business workspace<select value={orgId} onChange={e => setOrgId(Number(e.target.value))}>
+            {identity.workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select></label>
+          <button className="ws-secondary" onClick={logout}><LogOut size={16}/> Sign out</button>
+        </section>}
+      </div>
+    </section>
   </main>;
 }
 
-function WorkspaceIntelligence({ token, orgId }: { token: string; orgId: number }) {
-  const [result, setResult] = useState<Record<string, unknown> | null>(null);
+function Records({ token, orgId, kind, accounts, onChange, onNavigate }: {
+  token: string; orgId: number; kind: RecordKind; accounts: FinancialRecord[];
+  onChange: () => void; onNavigate: (page: Page) => void;
+}) {
+  const [records, setRecords] = useState<FinancialRecord[]>([]);
+  const [editing, setEditing] = useState<FinancialRecord | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [direction, setDirection] = useState(String(editing?.transaction_type ?? "inflow"));
+  const [paymentStatus, setPaymentStatus] = useState("pending");
+  const [selectedCategory, setSelectedCategory] = useState("");
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let active = true;
+    workspaceClient(token).get<FinancialRecord[]>(`/workspaces/${orgId}/${kind}`).then(({ data }) => {
+      if (active) { setRecords(data); setLoading(false); }
+    }).catch(e => { if (active) { setError(errorMessage(e)); setLoading(false); } });
+    return () => { active = false; };
+  }, [token, orgId, kind, version]);
+  function open(record: FinancialRecord | null) {
+    setEditing(record); setDirection(String(record?.transaction_type ?? "inflow"));
+    setPaymentStatus(String(record?.status ?? "pending")); setSelectedCategory(String(record?.category ?? ""));
+    setError(""); setNotice(""); setShowForm(true);
+  }
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setError(""); setBusy(true);
+    const raw = Object.fromEntries(new FormData(e.currentTarget));
+    const data: Record<string, string | number | boolean | null> = {};
+    for (const [key, value] of Object.entries(raw)) data[key] = typeof value === "string" ? value : "";
+    for (const key of ["issued_date", "received_date", "description", "notes"]) {
+      if (data[key] === "") data[key] = null;
+    }
+    if (kind === "transactions") data.account_id = Number(data.account_id);
+    if (kind === "expected-payments" && paymentStatus !== "received") data.received_date = null;
+    try {
+      const api = workspaceClient(token);
+      if (editing) await api.put(`/workspaces/${orgId}/${kind}/${editing.id}`, data);
+      else await api.post(`/workspaces/${orgId}/${kind}`, data);
+      setShowForm(false); setEditing(null); setNotice("Record saved."); setVersion(n => n+1); onChange();
+    } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+  }
+  async function remove(record: FinancialRecord) {
+    if (!window.confirm("Delete this record?")) return;
+    setError(""); setBusy(true);
+    try {
+      await workspaceClient(token).delete(`/workspaces/${orgId}/${kind}/${record.id}`);
+      setNotice("Record deleted."); setVersion(n => n+1); onChange();
+    } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+  }
+  async function importCsv(file: File) {
+    if (file.size > 1_000_000) { setError("CSV must be under 1 MB."); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const { data } = await workspaceClient(token).post<{ imported: number }>(
+        `/workspaces/${orgId}/transactions/import`, { csv_text: await file.text() });
+      setNotice(`Imported ${data.imported} transactions.`); setVersion(n => n+1); onChange();
+    } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+  }
+  const value = (key: string, fallback = "") => String(editing?.[key] ?? fallback);
+  const activeAccounts = accounts.filter(a => a.is_active !== false);
+  const categories = kind === "transactions" && direction === "inflow" ? incomeCategories : expenseCategories;
+  const title = { accounts: "cash account", transactions: "transaction", "expected-payments": "customer payment", budgets: "budget or bill" }[kind];
+  return <>
+    <div className="ws-actions">
+      <button className="ws-primary" onClick={() => open(null)}>+ Add {title}</button>
+      {kind === "transactions" && <label className="ws-secondary ws-upload">Import CSV
+        <input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => {
+          const f = e.target.files?.[0]; if (f) void importCsv(f); e.target.value = "";
+        }} /></label>}
+    </div>
+    {error && <div className="ws-alert" role="alert">{error}</div>}
+    {notice && <div className="ws-notice" role="status">{notice}</div>}
+    {showForm && <section className="ws-card">
+      <h2>{editing ? "Edit" : "Add"} {title}</h2>
+      <form key={String(editing?.id ?? "new")} className="ws-form" onSubmit={save}>
+        {kind === "accounts" && <>
+          <label>Account name<input name="name" defaultValue={value("name")} placeholder="Current account" required /></label>
+          <label>Account type<select name="account_type" defaultValue={value("account_type","bank")}>
+            <option value="bank">Bank</option><option value="cash">Cash</option><option value="other">Other</option></select></label>
+          <label>Opening balance (₹)<input name="opening_balance" type="number" step="0.01" defaultValue={value("opening_balance","0")} required /></label>
+          <label>Opening date<input name="opening_date" type="date" max={today()} defaultValue={value("opening_date",today())} required /></label>
+          <label>Active<select name="is_active" defaultValue={value("is_active","true")}><option value="true">Yes</option><option value="false">No</option></select></label>
+        </>}
+        {kind === "transactions" && <>
+          <label>Movement<select name="transaction_type" value={direction} onChange={e => { setDirection(e.target.value); setSelectedCategory(""); }}>
+            <option value="inflow">Money received</option><option value="outflow">Money spent</option></select></label>
+          <label>Cash account<select name="account_id" defaultValue={value("account_id")} required>
+            <option value="" disabled>Select account</option>
+            {activeAccounts.map(a => <option key={String(a.id)} value={String(a.id)}>{String(a.name)}</option>)}
+          </select></label>
+          {activeAccounts.length === 0 && <p className="ws-help">Create an active cash account first. <button type="button" className="ws-link" onClick={() => onNavigate("accounts")}>Open cash accounts</button></p>}
+          <label>Category<input name="category" list="ws-categories" value={selectedCategory} onChange={e => setSelectedCategory(e.target.value)} placeholder="Choose or type a category" required maxLength={100}/>
+            <datalist id="ws-categories">{categories.map(c => <option key={c} value={c}/>)}</datalist></label>
+          <div className="ws-category-hints"><small>Suggested categories</small>
+            <div className="ws-actions">{categories.map(c => <button type="button" key={c}
+              className={selectedCategory === c ? "ws-chip selected" : "ws-chip"} onClick={() => setSelectedCategory(c)}>{c}</button>)}</div>
+          </div>
+          <label>Amount (₹)<input name="amount" type="number" min="0.01" step="0.01" defaultValue={value("amount")} required /></label>
+          <label>Transaction date<input name="transaction_date" type="date" max={today()} defaultValue={value("transaction_date",today())} required /></label>
+          <label>Note (optional)<input name="description" maxLength={500} defaultValue={value("description")} /></label>
+        </>}
+        {kind === "expected-payments" && <>
+          <label>Customer or source<input name="source_name" defaultValue={value("source_name")} placeholder="e.g. Gupta Traders" required maxLength={150}/></label>
+          <label>Payment type<select name="source_type" defaultValue={value("source_type","invoice")}>
+            {!["invoice","milestone","other"].includes(value("source_type","invoice")) && <option>{value("source_type")}</option>}
+            <option value="invoice">Invoice</option><option value="milestone">Milestone</option><option value="other">Other</option>
+          </select></label>
+          <label>Amount (₹)<input name="amount" type="number" min="0.01" step="0.01" defaultValue={value("amount")} required /></label>
+          <label>Issue date (optional)<input name="issued_date" type="date" defaultValue={value("issued_date")} /></label>
+          <label>Due date<input name="due_date" type="date" defaultValue={value("due_date",today())} required /></label>
+          <label>Expected receipt date<input name="expected_date" type="date" defaultValue={value("expected_date",today())} required /></label>
+          <label>Status<select name="status" value={paymentStatus} onChange={e => setPaymentStatus(e.target.value)}>
+            <option value="pending">Pending</option><option value="received">Received</option><option value="cancelled">Cancelled</option></select></label>
+          {paymentStatus === "received" && <label>Actual receipt date<input name="received_date" type="date" max={today()} defaultValue={value("received_date",today())} required /></label>}
+          <label>Note (optional)<input name="notes" maxLength={500} defaultValue={value("notes")} /></label>
+          <p className="ws-help">Marking received updates the payment record. Record the actual bank inflow separately until settlement linking is available.</p>
+        </>}
+        {kind === "budgets" && <>
+          <label>Bill or budget name<input name="name" defaultValue={value("name")} required maxLength={150}/></label>
+          <label>Category<input name="category" list="ws-budget-categories" defaultValue={value("category")} required maxLength={100}/>
+            <datalist id="ws-budget-categories">{expenseCategories.map(c => <option key={c} value={c}/>)}</datalist></label>
+          <label>Amount (₹)<input name="planned_amount" type="number" min="0.01" step="0.01" defaultValue={value("planned_amount")} required /></label>
+          <label>Due date<input name="due_date" type="date" defaultValue={value("due_date",today())} required /></label>
+          <label>Priority<select name="priority" defaultValue={value("priority","normal")}>
+            {["normal","high","critical","optional"].map(p => <option key={p}>{p}</option>)}</select></label>
+          <label>Recurring flag<select name="is_recurring" defaultValue={value("is_recurring","false")}><option value="false">No</option><option value="true">Yes</option></select></label>
+          <label>Status<select name="status" defaultValue={value("status","planned")}><option value="planned">Planned</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option></select></label>
+        </>}
+        <div className="ws-form-actions"><button className="ws-primary" disabled={busy}>Save {title}</button>
+          <button type="button" className="ws-secondary" onClick={() => setShowForm(false)}>Cancel</button></div>
+      </form>
+    </section>}
+    <section className="ws-card"><h2>Saved records</h2>
+      {loading ? <p>Loading…</p> : !records.length ? <p className="ws-help">No records yet. Add your first {title} above.</p> :
+        <div className="ws-records">{records.map(r => <article className="ws-record" key={String(r.id)}>
+          <div><strong>{String(r.name ?? r.source_name ?? r.category ?? "Transaction")}</strong>
+            <small>{String(r.transaction_type ?? r.status ?? r.account_type ?? "")} · {String(r.transaction_date ?? r.due_date ?? r.opening_date ?? "")}</small></div>
+          <b>{currency(String(r.amount ?? r.planned_amount ?? r.opening_balance ?? 0))}</b>
+          <div className="ws-row-actions"><button className="ws-link" onClick={() => open(r)}>Edit</button>
+            <button className="ws-link" disabled={busy} onClick={() => remove(r)}>Delete</button></div>
+        </article>)}</div>}
+    </section>
+  </>;
+}
+
+function Summary({ token, orgId, revision, onNavigate, forecast = false }: {
+  token: string; orgId: number; revision: number; onNavigate: (page: Page) => void; forecast?: boolean;
+}) {
+  const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [projection, setProjection] = useState<Forecast | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    const api = workspaceClient(token);
+    Promise.all([
+      api.get<Dashboard>(`/workspaces/${orgId}/dashboard`),
+      api.get<Forecast>(`/workspaces/${orgId}/forecast`),
+    ]).then(([d, f]) => { if (active) { setDashboard(d.data); setProjection(f.data); } })
+      .catch(e => { if (active) setError(errorMessage(e)); });
+    return () => { active = false; };
+  }, [token, orgId, revision]);
+  if (error) return <div className="ws-alert" role="alert">{error}</div>;
+  if (!dashboard || !projection) return <p>Loading cash position…</p>;
+  const gap = Number(projection.maximum_funding_gap);
+  const metrics = forecast ? [
+    ["Cash today", projection.opening_balance], ["Expected receipts", projection.total_inflow],
+    ["Scheduled expenses", projection.total_outflow], ["Projected closing cash", projection.closing_balance],
+  ] as const : [
+    ["Cash available", dashboard.available_cash], ["Expected receipts", dashboard.expected_inflow],
+    ["Planned bills", dashboard.planned_expenses], ["Projected closing cash", dashboard.projected_balance],
+  ] as const;
+  return <>
+    <p className="ws-intro">{forecast
+      ? "See how scheduled receipts and bills affect your cash over time."
+      : "A clear view of your business cash and upcoming commitments."}</p>
+    <div className="ws-metrics">{metrics.map(([name, amount]) => <article className="ws-metric" key={name}>
+      <small>{name}</small><strong>{currency(amount)}</strong>
+    </article>)}</div>
+    <section className={`ws-risk ${gap > 0 ? "ws-risk-warning" : ""}`}>
+      <div><strong>{gap > 0 ? "Cash shortage expected" : "No shortage in the current schedule"}</strong>
+        <p>{gap > 0 ? `Up to ${currency(gap)} extra may be needed${projection.first_shortage_date ? ` from ${formatDate(projection.first_shortage_date)}` : ""}.`
+          : "Your scheduled cash balance stays non-negative."}</p></div>
+      <button className="ws-secondary" onClick={() => onNavigate("Decision Lab")}><Target size={16}/> Explore decisions</button>
+    </section>
+    {!forecast && <div className="ws-actions">
+      <button className="ws-primary" onClick={() => onNavigate("transactions")}>Record a transaction <ArrowRight size={16}/></button>
+      <button className="ws-secondary" onClick={() => onNavigate("expected-payments")}>Manage receipts</button>
+      <button className="ws-secondary" onClick={() => onNavigate("budgets")}>Manage bills</button>
+    </div>}
+    <section className="ws-card"><h2>Cash timeline</h2>
+      {!projection.timeline.length ? <p className="ws-help">Add pending customer payments and planned bills to build your forecast.</p> :
+        <div className="ws-records">{projection.timeline.map(e => <article className="ws-record" key={e.event_id}>
+          <span className={`ws-event-icon ${e.type}`}>{e.type === "inflow" ? <ArrowDownLeft size={18}/> : <ArrowUpRight size={18}/>}</span>
+          <div><strong>{e.name}</strong><small>{formatDate(e.date)} · {e.type === "inflow" ? "Receipt" : "Bill"}</small></div>
+          <div className="ws-record-end"><b>{e.type === "inflow" ? "+" : "−"}{currency(e.amount)}</b>
+            <small>Balance {currency(e.projected_balance)}</small></div>
+        </article>)}</div>}
+    </section>
+  </>;
+}
+
+function Decision({ token, orgId, onNavigate }: {
+  token: string; orgId: number; onNavigate: (page: Page) => void;
+}) {
+  const [payments, setPayments] = useState<FinancialRecord[]>([]);
+  const [delays, setDelays] = useState<Record<number, number>>({});
+  const [result, setResult] = useState<MultipleDelayScenario | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setResult(null); setError(""); }, [orgId]);
-  async function analyze() {
+  useEffect(() => {
+    let active = true;
+    workspaceClient(token).get<FinancialRecord[]>(`/workspaces/${orgId}/expected-payments`).then(({ data }) => {
+      if (active) setPayments(data.filter(p => p.status === "pending"));
+    }).catch(e => { if (active) setError(errorMessage(e)); });
+    return () => { active = false; };
+  }, [token, orgId]);
+  async function simulate() {
+    const selected: PaymentDelay[] = Object.entries(delays).filter(([, days]) => days > 0)
+      .map(([id, days]) => ({ payment_id: Number(id), delay_days: days }));
+    if (!selected.length) { setError("Select at least one payment and enter a delay."); return; }
     setBusy(true); setError(""); setResult(null);
     try {
-      const { data } = await workspaceClient(token).get<Record<string, unknown>>(
-        `/workspaces/${orgId}/risk-intelligence`);
+      const { data } = await workspaceClient(token).post<MultipleDelayScenario>(
+        `/workspaces/${orgId}/simulate-delays`, { delays: selected });
       setResult(data);
-    } catch (e) { setError(message(e)); } finally { setBusy(false); }
+    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
-  return <section className="panel">
-    <h2>Payment and liquidity risk</h2>
-    <p>Estimate risk using this workspace's dated payment history.</p>
-    <button className="primary-button" disabled={busy} onClick={analyze}>{busy ? "Analyzing…" : "Run analysis"}</button>
-    {error && <p role="alert">{error}</p>}
-    {result?.status === "insufficient_data" && <p>{String(result.reason)}</p>}
-    {result?.status === "estimated" && <>
-      <p>{String(result.limitations)}</p>
-      <p>Simulated shortfall probability {((result.liquidity as { shortfall_probability: number }).shortfall_probability * 100).toFixed(1)}%</p>
-      <p>Holdout Brier score {(result.evaluation as { brier: number }).brier.toFixed(3)}</p>
-    </>}
-  </section>;
+  return <>
+    <p className="ws-intro">Explore what happens if customers pay late. Your actual records stay unchanged.</p>
+    <section className="ws-card"><h2>1. Choose payment delays</h2>
+      {!payments.length ? <p className="ws-help">Add a pending customer payment first. <button className="ws-link" onClick={() => onNavigate("expected-payments")}>Open customer payments</button></p> :
+        payments.map(p => <div className="ws-delay" key={String(p.id)}>
+          <div><strong>{String(p.source_name)}</strong><small>{currency(String(p.amount))} · Due {formatDate(String(p.due_date))}</small>
+            <div className="ws-actions">{[0, 7, 15, 30].map(days => <button key={days}
+              className={delays[Number(p.id)] === days ? "ws-chip selected" : "ws-chip"}
+              onClick={() => { setDelays(d => ({ ...d, [Number(p.id)]: days })); setResult(null); }}>
+              {days === 0 ? "On time" : `+${days} days`}</button>)}</div></div>
+          <label>Delay (days)<input type="number" min={0} max={90} step={1} value={delays[Number(p.id)] ?? 0}
+            onChange={e => { setDelays(d => ({ ...d, [Number(p.id)]: Math.max(0, Math.min(90, Math.trunc(Number(e.target.value)) || 0)) })); setResult(null); }}/></label>
+        </div>)}
+      {error && <div className="ws-alert" role="alert">{error}</div>}
+      <div className="ws-actions"><button className="ws-primary" disabled={busy || !payments.length} onClick={simulate}>
+        <FlaskConical size={16}/> {busy ? "Calculating…" : "Compare cash impact"}</button>
+        <button className="ws-secondary" onClick={() => { setDelays({}); setResult(null); setError(""); }}>Reset</button></div>
+    </section>
+    {result && <section className="ws-card ws-decision-result"><h2>2. Review the impact</h2>
+      <div className={`ws-risk ${result.has_shortage ? "ws-risk-warning" : ""}`}>
+        <div><strong>{result.has_shortage ? "Your cash may fall short" : "Your scheduled cash covers the bills"}</strong>
+          <p>{result.has_shortage ? "Review the affected bills below before changing any payment dates."
+            : "This scenario shows no negative cash balance for the scheduled events."}</p></div>
+      </div>
+      <div className="ws-metrics">
+        <article className="ws-metric"><small>Extra funding needed</small><strong>{currency(result.additional_funding_gap)}</strong></article>
+        <article className="ws-metric"><small>Scenario funding gap</small><strong>{currency(result.scenario.maximum_funding_gap)}</strong></article>
+        <article className="ws-metric"><small>First shortage</small><strong>{result.scenario.first_shortage_date ? formatDate(result.scenario.first_shortage_date) : "None"}</strong></article>
+      </div>
+      <p className="ws-help">Current gap {currency(result.baseline.maximum_funding_gap)} → scenario gap {currency(result.scenario.maximum_funding_gap)}.</p>
+      <h3>Newly affected bills</h3>
+      {result.newly_affected_obligations.length ? result.newly_affected_obligations.map(b =>
+        <div className="ws-delay" key={b.event_id}><div><strong>{b.name}</strong><small>{formatDate(b.date)} · {b.priority}</small></div>
+          <b>{currency(b.unfunded_amount)} unfunded</b></div>) : <p className="ws-help">No additional bills became unfunded.</p>}
+      <p className="ws-help"><CircleHelp size={15}/> Review affected bills and discuss any date changes with suppliers before acting.</p>
+    </section>}
+  </>;
+}
+
+function Insights({ token, orgId }: { token: string; orgId: number }) {
+  const [analytics, setAnalytics] = useState<{ monthly: { month: string; category: string; amount: number }[];
+    anomalies: { id: number; category: string; amount: number }[] } | null>(null);
+  const [risk, setRisk] = useState<Record<string, unknown> | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    workspaceClient(token).get(`/workspaces/${orgId}/analytics`).then(({ data }) => { if (active) setAnalytics(data); })
+      .catch(e => { if (active) setError(errorMessage(e)); });
+    return () => { active = false; };
+  }, [token, orgId]);
+  async function analyze() {
+    setBusy(true); setError(""); setRisk(null);
+    try { const { data } = await workspaceClient(token).get(`/workspaces/${orgId}/risk-intelligence`); setRisk(data); }
+    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+  }
+  return <>
+    {error && <div className="ws-alert" role="alert">{error}</div>}
+    <section className="ws-card"><h2>Monthly spending</h2>
+      {!analytics ? <p>Loading insights…</p> : !analytics.monthly.length ? <p className="ws-help">Record expenses to see spending by category.</p> :
+        analytics.monthly.map(m => <div className="ws-delay" key={m.month + m.category}>
+          <div><strong>{m.category}</strong><small>{m.month}</small></div><b>{currency(m.amount)}</b></div>)}
+      {!!analytics?.anomalies.length && <><h3>Unusual expenses to review</h3>
+        {analytics.anomalies.map(a => <p key={a.id}>{a.category} · {currency(a.amount)}</p>)}</>}
+    </section>
+    <section className="ws-card"><h2>Payment risk analysis</h2>
+      <p className="ws-help">Uses dated historical receipts. Estimates need sufficient history.</p>
+      <button className="ws-primary" disabled={busy} onClick={analyze}>{busy ? "Analyzing…" : "Run analysis"}</button>
+      {risk?.status === "insufficient_data" && <p>{String(risk.reason)}</p>}
+      {risk?.status === "estimated" && <>
+        <p>Simulated shortage probability {((risk.liquidity as { shortfall_probability: number }).shortfall_probability * 100).toFixed(1)}%</p>
+        <p className="ws-help">{String(risk.limitations)}</p>
+      </>}
+    </section>
+  </>;
 }

@@ -152,3 +152,33 @@ def test_csv_import_is_atomic_and_rejects_duplicates(workspace_client):
     assert client.get(f"/api/v1/workspaces/{org}/transactions", headers=headers).json() == []
     assert client.post(url, headers=headers, json={"csv_text": header + row}).json()["imported"] == 1
     assert client.post(url, headers=headers, json={"csv_text": header + row}).status_code == 409
+
+
+def test_transaction_and_payment_workflows(workspace_client):
+    from datetime import timedelta
+    from app.modules.workspace.router import business_today
+
+    client, _ = workspace_client
+    headers, org, _ = register(client, "flows@example.com", "Flows")
+    base = f"/api/v1/workspaces/{org}"
+    today = business_today()
+    account = client.post(base + "/accounts", headers=headers, json={
+        "name": "Current account", "account_type": "bank", "opening_balance": "10000",
+        "opening_date": str(today - timedelta(days=10))
+    }).json()
+    transaction = {"account_id": account["id"], "transaction_type": "outflow", "category": "Rent",
+                   "amount": "1000", "transaction_date": str(today)}
+    assert client.post(base + "/transactions", headers=headers, json=transaction).status_code == 201
+    transaction["transaction_date"] = str(today + timedelta(days=1))
+    assert client.post(base + "/transactions", headers=headers, json=transaction).status_code == 422
+    payment = {"source_name": "Customer A", "source_type": "invoice", "amount": "5000",
+               "issued_date": str(today), "due_date": str(today + timedelta(days=10)),
+               "expected_date": str(today + timedelta(days=10)), "status": "pending"}
+    response = client.post(base + "/expected-payments", headers=headers, json=payment)
+    assert response.status_code == 201, response.text
+    payment["status"] = "received"
+    payment["received_date"] = str(today + timedelta(days=1))
+    assert client.post(base + "/expected-payments", headers=headers, json=payment).status_code == 422
+    payment["received_date"] = str(today)
+    assert client.put(base + f"/expected-payments/{response.json()['id']}", headers=headers,
+                      json=payment).status_code == 200
