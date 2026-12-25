@@ -121,3 +121,32 @@ export interface MultipleDelayScenario {
   newly_affected_obligations: AffectedObligation[];
   has_shortage: boolean;
 }
+
+export interface Intelligence {
+  data_source: string;
+  evaluation: {
+    train_count: number;
+    test_count: number;
+    brier: number;
+    baseline_brier: number;
+    late_days_mae: number | null;
+    cutoff: string;
+    selected_model: string;
+  };
+  payments: {
+    payment_id: number;
+    late_probability: number;
+    estimated_days_if_late: number;
+    history_count: number;
+    model_version: string;
+  }[];
+  liquidity: {
+    shortfall_probability: number;
+    funding_gap_p50: number;
+    funding_gap_p90: number;
+    closing_balance_p10: number;
+    closing_balance_p50: number;
+    simulations: number;
+    assumption: string;
+  };
+}

@@ -212,6 +212,9 @@ class ExpectedPayment(Base):
         nullable=False
     )
 
+    issued_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    received_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+
     status: Mapped[str] = mapped_column(
         String(20),
         nullable=False,

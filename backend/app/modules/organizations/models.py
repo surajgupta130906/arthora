@@ -75,6 +75,8 @@ class Organization(Base):
         onupdate=func.now()
     )
 
+    is_demo: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
+
     memberships: Mapped[list[Membership]] = relationship(
         back_populates="organization",
         passive_deletes="all"

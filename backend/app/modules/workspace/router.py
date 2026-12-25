@@ -1,0 +1,224 @@
+"""Authenticated, organization-scoped financial records."""
+from datetime import date
+from decimal import Decimal
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, ConfigDict, model_validator
+from sqlalchemy import select, inspect
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database.session import get_db
+from app.modules.auth.dependencies import workspace_member, writable_workspace
+from app.modules.organizations.models import Membership
+from app.modules.finance.models import FinancialAccount, Transaction, ExpectedPayment
+from app.modules.budgets.models import BudgetItem
+from app.modules.forecasting.schemas import MultipleDelayScenarioRequest
+
+router = APIRouter(prefix="/api/v1/workspaces/{org_id}", tags=["Workspace records"])
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid", allow_inf_nan=False)
+
+
+class AccountInput(Record):
+    name: str = Field(min_length=1, max_length=100)
+    account_type: Literal["bank", "cash", "other"]
+    opening_balance: Decimal = Field(max_digits=19, decimal_places=4)
+    opening_date: date
+    is_active: bool = True
+
+
+class TransactionInput(Record):
+    account_id: int = Field(gt=0)
+    transaction_type: Literal["inflow", "outflow"]
+    category: str = Field(min_length=1, max_length=100)
+    amount: Decimal = Field(gt=0, max_digits=19, decimal_places=4)
+    description: str | None = Field(default=None, max_length=500)
+    transaction_date: date
+
+
+class PaymentInput(Record):
+    source_name: str = Field(min_length=1, max_length=150)
+    source_type: str = Field(min_length=1, max_length=50)
+    amount: Decimal = Field(gt=0, max_digits=19, decimal_places=4)
+    due_date: date
+    expected_date: date
+    status: Literal["pending", "received", "cancelled"] = "pending"
+    issued_date: date | None = None
+    received_date: date | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def check_dates(self):
+        if self.issued_date and self.issued_date > self.due_date:
+            raise ValueError("Issue date must not follow due date")
+        if self.received_date and (self.status != "received" or
+                (self.issued_date and self.received_date < self.issued_date)):
+            raise ValueError("Invalid received date")
+        if self.status == "received" and not self.received_date:
+            raise ValueError("Received payments require a received date")
+        return self
+
+
+class BudgetInput(Record):
+    name: str = Field(min_length=1, max_length=150)
+    category: str = Field(min_length=1, max_length=100)
+    planned_amount: Decimal = Field(gt=0, max_digits=19, decimal_places=4)
+    due_date: date
+    priority: Literal["critical", "high", "normal", "optional"] = "normal"
+    is_recurring: bool = False
+    status: Literal["planned", "paid", "cancelled"] = "planned"
+
+
+def serialize(record):
+    return {column.key: getattr(record, column.key) for column in inspect(type(record)).column_attrs}
+
+
+def install_records(path: str, model, schema):
+    def find(db, org_id, record_id):
+        record = db.scalar(select(model).where(model.organization_id == org_id, model.id == record_id))
+        if record is None:
+            raise HTTPException(404, "Record not found")
+        return record
+
+    def validate(db, org_id, payload):
+        if isinstance(payload, TransactionInput):
+            account = db.scalar(select(FinancialAccount).where(
+                FinancialAccount.id == payload.account_id, FinancialAccount.organization_id == org_id))
+            if account is None:
+                raise HTTPException(404, "Account not found")
+            if payload.transaction_date < account.opening_date:
+                raise HTTPException(422, "Transaction predates account opening")
+
+    def save(db):
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "Record conflicts with existing data")
+
+    def list_records(org_id: int, member: Membership = Depends(workspace_member),
+                     db: Session = Depends(get_db)):
+        records = db.scalars(select(model).where(model.organization_id == org_id).order_by(model.id)).all()
+        return [serialize(record) for record in records]
+
+    def create_record(org_id: int, payload: schema, member: Membership = Depends(writable_workspace),
+                      db: Session = Depends(get_db)):
+        validate(db, org_id, payload)
+        record = model(organization_id=org_id, **payload.model_dump())
+        db.add(record)
+        save(db)
+        return serialize(record)
+
+    def update_record(org_id: int, record_id: int, payload: schema,
+                      member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+        record = find(db, org_id, record_id)
+        validate(db, org_id, payload)
+        for key, value in payload.model_dump().items():
+            setattr(record, key, value)
+        save(db)
+        return serialize(record)
+
+    def delete_record(org_id: int, record_id: int, member: Membership = Depends(writable_workspace),
+                      db: Session = Depends(get_db)):
+        db.delete(find(db, org_id, record_id))
+        save(db)
+
+    router.add_api_route(f"/{path}", list_records, methods=["GET"], name=f"list_{path}")
+    router.add_api_route(f"/{path}", create_record, methods=["POST"], status_code=201, name=f"create_{path}")
+    router.add_api_route(f"/{path}/{{record_id}}", update_record, methods=["PUT"], name=f"update_{path}")
+    router.add_api_route(f"/{path}/{{record_id}}", delete_record, methods=["DELETE"], status_code=204,
+                         name=f"delete_{path}")
+
+
+install_records("accounts", FinancialAccount, AccountInput)
+install_records("transactions", Transaction, TransactionInput)
+install_records("expected-payments", ExpectedPayment, PaymentInput)
+install_records("budgets", BudgetItem, BudgetInput)
+
+
+@router.get("/dashboard")
+def dashboard(org_id: int, member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):
+    from app.modules.finance.service import get_dashboard
+    return get_dashboard(db, org_id)
+
+
+@router.get("/forecast")
+def forecast(org_id: int, member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):
+    from app.modules.forecasting.router import run_forecast
+    return run_forecast(db, org_id)
+
+
+@router.post("/simulate-delays")
+def simulate_delays(org_id: int, request: MultipleDelayScenarioRequest, member: Membership = Depends(workspace_member),
+    db: Session = Depends(get_db)):
+    from app.modules.forecasting.router import run_multiple_delay_scenario
+    return run_multiple_delay_scenario(db, org_id, request)
+
+
+@router.get("/analytics")
+def analytics(org_id: int, member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):
+    from app.modules.intelligence.workspace import workspace_analytics
+    return workspace_analytics(db, org_id)
+
+
+@router.get("/risk-intelligence")
+def risk_intelligence(org_id: int, member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):
+    from app.modules.intelligence.workspace import workspace_risk
+    return workspace_risk(db, org_id, date.today())
+
+
+class CsvImport(Record):
+    csv_text: str = Field(min_length=1, max_length=1_000_000)
+
+
+@router.post("/transactions/import")
+def import_transactions(org_id: int, payload: CsvImport,
+                        member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    import csv
+    import io
+    from pydantic import ValidationError
+
+    reader = csv.DictReader(io.StringIO(payload.csv_text.lstrip("\ufeff")))
+    required = {"account_id", "transaction_type", "category", "amount", "transaction_date"}
+    allowed = required | {"description"}
+    if not reader.fieldnames or not required <= set(reader.fieldnames) or not set(reader.fieldnames) <= allowed:
+        raise HTTPException(422, "Invalid CSV columns")
+    if len(set(reader.fieldnames)) != len(reader.fieldnames):
+        raise HTTPException(422, "Duplicate CSV columns")
+    accounts = {a.id: a for a in db.scalars(select(FinancialAccount).where(
+        FinancialAccount.organization_id == org_id)).all()}
+    def key(item):
+        return (item.account_id, item.transaction_type, item.category, item.amount,
+                item.transaction_date, item.description or "")
+    existing = {key(t) for t in db.scalars(select(Transaction).where(Transaction.organization_id == org_id))}
+    rows = []
+    try:
+        for line, row in enumerate(reader, start=2):
+            if line > 1001:
+                raise HTTPException(422, "CSV exceeds 1000 rows")
+            try:
+                item = TransactionInput.model_validate(row)
+            except ValidationError:
+                raise HTTPException(422, f"Invalid transaction at CSV row {line}")
+            account = accounts.get(item.account_id)
+            if not account or item.transaction_date < account.opening_date:
+                raise HTTPException(422, f"Invalid account or date at CSV row {line}")
+            if key(item) in existing:
+                raise HTTPException(409, f"Duplicate transaction at CSV row {line}")
+            existing.add(key(item))
+            rows.append(item)
+    except csv.Error:
+        raise HTTPException(422, "Malformed CSV")
+    if not rows:
+        raise HTTPException(422, "CSV contains no transactions")
+    db.add_all(Transaction(organization_id=org_id, **item.model_dump()) for item in rows)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Import conflicts with existing data")
+    return {"imported": len(rows)}

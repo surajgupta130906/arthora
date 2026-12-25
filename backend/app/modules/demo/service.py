@@ -20,7 +20,7 @@ def seed_demo(db: Session) -> int:
 
     existing = db.scalar(
         select(Organization).where(
-            Organization.name == DEMO_NAME
+            Organization.name == DEMO_NAME, Organization.is_demo.is_(True)
         )
     )
 
@@ -34,6 +34,7 @@ def seed_demo(db: Session) -> int:
         industry="Wholesale and Distribution",
         currency="INR",
         timezone="Asia/Kolkata",
+        is_demo=True,
     )
 
     db.add(organization)

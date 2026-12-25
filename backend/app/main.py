@@ -10,6 +10,8 @@ from app.core.config import settings
 from app.database.engine import engine
 
 from app.modules.auth.models import User
+from app.modules.auth.router import router as auth_router
+from app.modules.workspace.router import router as workspace_router
 
 from app.modules.organizations.models import (
     Organization,
@@ -26,6 +28,8 @@ app = FastAPI(
 )
 
 app.include_router(demo_router)
+app.include_router(auth_router)
+app.include_router(workspace_router)
 
 
 @app.get("/api/v1/health")

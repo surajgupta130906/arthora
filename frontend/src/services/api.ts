@@ -17,6 +17,8 @@ const api = axios.create({
 });
 
 export const financeApi = {
+  intelligence: async () => (await api.get<import("../types/finance").Intelligence>("/intelligence")).data,
+
   dashboard: async () =>
     (await api.get<Dashboard>("/dashboard")).data,
 

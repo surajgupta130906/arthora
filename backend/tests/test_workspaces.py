@@ -1,0 +1,154 @@
+from datetime import datetime
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import BigInteger, create_engine, event
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.database.base import Base
+from app.database.session import get_db
+from app.main import app
+from app.modules.organizations.models import Membership, MembershipRole
+
+
+@compiles(BigInteger, "sqlite")
+def sqlite_bigint(_type, compiler, **kw):
+    return "INTEGER"
+
+
+@pytest.fixture
+def workspace_client():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+
+    @event.listens_for(engine, "connect")
+    def setup_sqlite(connection, _record):
+        connection.create_function("now", 0, lambda: datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S"))
+        connection.execute("PRAGMA foreign_keys=ON")
+
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+
+    def override():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = override
+    with TestClient(app) as client:
+        yield client, factory
+    app.dependency_overrides.clear()
+    engine.dispose()
+
+
+def register(client, email, name):
+    response = client.post("/api/v1/auth/register", json={
+        "email": email, "password": "a long test password",
+        "full_name": name, "organization_name": name,
+    })
+    assert response.status_code == 201, response.text
+    headers = {"Authorization": "Bearer " + response.json()["access_token"]}
+    me = client.get("/api/v1/auth/me", headers=headers).json()
+    return headers, me["workspaces"][0]["id"], me["id"]
+
+
+def test_workspace_isolation_and_logout(workspace_client):
+    client, _ = workspace_client
+    first, org1, _ = register(client, "a@example.com", "A")
+    second, org2, _ = register(client, "b@example.com", "B")
+    account = {"name": "Bank", "account_type": "bank", "opening_balance": "1000",
+               "opening_date": "2026-01-01"}
+    url = f"/api/v1/workspaces/{org1}/accounts"
+    created = client.post(url, headers=first, json=account)
+    assert created.status_code == 201, created.text
+    assert client.get(url, headers=second).status_code == 404
+    assert client.post(url, headers=second, json=account).status_code == 404
+    assert client.get(f"/api/v1/workspaces/{org2}/accounts", headers=second).json() == []
+    assert client.post("/api/v1/auth/logout", headers=first).status_code == 204
+    assert client.get(url, headers=first).status_code == 401
+    assert client.post("/api/v1/auth/login", json={
+        "email": "a@example.com", "password": "a long test password"}).status_code == 200
+
+
+def test_cross_workspace_account_rejected(workspace_client):
+    client, _ = workspace_client
+    first, org1, _ = register(client, "a@example.com", "A")
+    second, org2, _ = register(client, "b@example.com", "B")
+    account = client.post(f"/api/v1/workspaces/{org1}/accounts", headers=first, json={
+        "name": "Bank", "account_type": "bank", "opening_balance": "1000", "opening_date": "2026-01-01"
+    }).json()
+    response = client.post(f"/api/v1/workspaces/{org2}/transactions", headers=second, json={
+        "account_id": account["id"], "transaction_type": "outflow", "category": "Rent",
+        "amount": "100", "transaction_date": "2026-01-02"
+    })
+    assert response.status_code == 404
+
+
+def test_viewer_cannot_write(workspace_client):
+    client, factory = workspace_client
+    headers, org, user = register(client, "a@example.com", "A")
+    other, _, other_user = register(client, "b@example.com", "B")
+    with factory() as db:
+        db.add(Membership(user_id=other_user, organization_id=org, role=MembershipRole.VIEWER))
+        db.commit()
+    assert client.get(f"/api/v1/workspaces/{org}/accounts", headers=other).status_code == 200
+    assert client.post(f"/api/v1/workspaces/{org}/accounts", headers=other, json={
+        "name": "Bank", "account_type": "bank", "opening_balance": "0", "opening_date": "2026-01-01"
+    }).status_code == 403
+
+
+def test_risk_requires_dated_history_and_is_scoped(workspace_client):
+    client, _ = workspace_client
+    headers, org, _ = register(client, "a@example.com", "A")
+    other, _, _ = register(client, "b@example.com", "B")
+    assert client.get(f"/api/v1/workspaces/{org}/risk-intelligence", headers=headers).json()["status"] == "insufficient_data"
+    assert client.get(f"/api/v1/workspaces/{org}/risk-intelligence", headers=other).status_code == 404
+    assert client.get(f"/api/v1/workspaces/{org}/analytics", headers=headers).json() == {"monthly": [], "anomalies": []}
+
+
+def test_registration_cannot_claim_public_demo_by_name(workspace_client):
+    client, _ = workspace_client
+    from app.modules.demo.service import DEMO_NAME
+    headers, org, _ = register(client, "a@example.com", DEMO_NAME)
+    assert client.get(f"/api/v1/workspaces/{org}/accounts", headers=headers).status_code == 200
+    assert client.get("/api/v1/demo/dashboard").status_code == 503
+
+
+def test_payment_history_drives_workspace_risk(workspace_client):
+    from datetime import date, timedelta
+    from app.modules.finance.models import ExpectedPayment
+    from app.modules.intelligence.payments import synthetic_invoices
+
+    client, factory = workspace_client
+    headers, org, _ = register(client, "a@example.com", "A")
+    today = date.today()
+    history = synthetic_invoices(today - timedelta(days=450), count=100)
+    with factory() as db:
+        db.add_all(ExpectedPayment(organization_id=org, source_name=i.customer, source_type="invoice",
+                   amount=i.amount, due_date=i.due, expected_date=i.due, issued_date=i.issued,
+                   received_date=i.paid, status="received") for i in history)
+        db.add(ExpectedPayment(organization_id=org, source_name="Customer A", source_type="invoice",
+                   amount=100, due_date=today + timedelta(days=10), expected_date=today + timedelta(days=10),
+                   issued_date=today, status="pending"))
+        db.commit()
+    response = client.get(f"/api/v1/workspaces/{org}/risk-intelligence", headers=headers)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["status"] == "estimated"
+    assert len(result["payments"]) == 1
+    assert 0 <= result["liquidity"]["shortfall_probability"] <= 1
+
+
+def test_csv_import_is_atomic_and_rejects_duplicates(workspace_client):
+    client, _ = workspace_client
+    headers, org, _ = register(client, "a@example.com", "A")
+    account = client.post(f"/api/v1/workspaces/{org}/accounts", headers=headers, json={
+        "name": "Bank", "account_type": "bank", "opening_balance": "1000", "opening_date": "2026-01-01"
+    }).json()["id"]
+    header = "account_id,transaction_type,category,amount,transaction_date\n"
+    row = f"{account},outflow,Rent,100,2026-01-02\n"
+    url = f"/api/v1/workspaces/{org}/transactions/import"
+    assert client.post(url, headers=headers, json={"csv_text": header + row + row}).status_code == 409
+    assert client.get(f"/api/v1/workspaces/{org}/transactions", headers=headers).json() == []
+    assert client.post(url, headers=headers, json={"csv_text": header + row}).json()["imported"] == 1
+    assert client.post(url, headers=headers, json={"csv_text": header + row}).status_code == 409

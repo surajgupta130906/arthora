@@ -37,6 +37,7 @@ def get_demo_org(db: Session) -> Organization:
     organization = db.scalar(
         select(Organization).where(
             Organization.name == DEMO_NAME,
+            Organization.is_demo.is_(True),
             Organization.is_active.is_(True)
         )
     )
@@ -133,4 +134,17 @@ def simulate_delays(
         db,
         organization.id,
         request
+    )
+
+
+@router.get("/intelligence")
+def intelligence(db: Session = Depends(get_db)):
+    from datetime import date
+    from app.modules.forecasting.router import build_forecast_events
+    from app.modules.intelligence.demo import demo_intelligence
+
+    organization = get_demo_org(db)
+    opening, events = build_forecast_events(db, organization.id)
+    return demo_intelligence(
+        date.today(), opening, events, get_expected_payments(db, organization.id)
     )

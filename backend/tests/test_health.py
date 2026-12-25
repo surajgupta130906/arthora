@@ -17,14 +17,12 @@ def test_health_endpoint():
 
 
 def test_readiness_endpoint():
-
-    response = client.get("/api/v1/ready")
-
-    assert response.status_code == 200
-    assert response.json()["status"] == "ready"
-    assert response.json()["database"] == "connected"
-
-
+    with patch("app.main.engine.connect") as connect:
+        response = client.get("/api/v1/ready")
+        assert response.status_code == 200
+        assert response.json()["status"] == "ready"
+        assert response.json()["database"] == "connected"
+        connect.return_value.__enter__.return_value.execute.assert_called_once()
 
 
 def test_readiness_database_unavailable():

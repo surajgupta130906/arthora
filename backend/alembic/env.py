@@ -11,7 +11,7 @@ from alembic import context
 from app.core.migration_config import migration_settings
 from app.database.base import Base
 
-from app.modules.auth.models import User
+from app.modules.auth.models import User, AuthSession
 
 from app.modules.organizations.models import (
     Organization,

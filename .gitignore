@@ -46,3 +46,6 @@ DB_PORT=3306
 DB_NAME=working_capital
 DB_USER=wce_migrator
 DB_PASSWORD=9973477190
+
+# Locally trained artifacts and evaluation data
+artifacts/

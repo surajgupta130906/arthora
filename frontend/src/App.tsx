@@ -26,6 +26,8 @@ import {
 import { financeApi } from "./services/api";
 import { currency, formatDate } from "./lib/format";
 
+import WorkspaceApp from "./components/WorkspaceApp";
+import IntelligencePanel from "./components/IntelligencePanel";
 import CashFlowChart from "./components/charts/CashFlowChart";
 import ExpenseChart from "./components/charts/ExpenseChart";
 
@@ -93,6 +95,7 @@ function MetricCard({
 }
 
 export default function App() {
+  const [workspaceMode, setWorkspaceMode] = useState(false);
   const [entered, setEntered] = useState(false);
   const [dark, setDark] = useState(
     () => localStorage.getItem("theme") !== "light"
@@ -214,6 +217,12 @@ export default function App() {
     setDark((current) => !current);
   }
 
+  if (workspaceMode) {
+    return <div className={`application ${dark ? "dark" : "light"}`}>
+      <WorkspaceApp onBack={() => setWorkspaceMode(false)} />
+    </div>;
+  }
+
   if (!entered) {
     return (
       <div className={`application ${dark ? "dark" : "light"}`}>
@@ -261,6 +270,9 @@ export default function App() {
               Know how much money your business has, what payments are coming in, and whether you can cover upcoming expenses — even when customers pay late.
             </p>
 
+            <button className="text-button" onClick={() => setWorkspaceMode(true)}>
+              Open business workspace <ArrowRight size={16} />
+            </button>
             <button
               className="primary-button hero-button"
               onClick={enterDemo}
@@ -798,6 +810,8 @@ export default function App() {
                       detail="After all scheduled events"
                     />
                   </div>
+
+                  <IntelligencePanel payments={workspace.payments} />
 
                   <section className="panel">
                     <h2>Expected money left position</h2>
