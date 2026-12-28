@@ -9,7 +9,7 @@ type Source = {
   prior: number; status: string;
 };
 type Choice = Source & {
-  remaining: number; historical: boolean; partial: boolean; snapshot: string;
+  remaining: number; over_budget: number; historical: boolean; partial: boolean; snapshot: string;
 };
 type Matches = {
   transaction: { amount: string; date: string; type: string; account_id: number; category: string; description: string | null };
@@ -72,7 +72,8 @@ export default function TransactionMatch({ token, orgId, row, revision, cancel, 
         kind: receipt ? "expected-payments" : "budgets", source_id: selected.id,
         confirmed_amount: report.transaction.amount, snapshot: selected.snapshot, reason: reason.trim(),
       });
-      const status = data.remaining ? currency(data.remaining) + " still due." : receipt ? "Received in full." : "Paid in full.";
+      const status = data.over_budget > 0 ? "Paid in full. " + currency(data.over_budget) + " over budget."
+        : data.remaining ? currency(data.remaining) + " still due." : receipt ? "Received in full." : "Paid in full.";
       done("Matched to " + data.name + ". " + status + " Account balance unchanged.");
     } catch (e) {
       setError(failure(e));
@@ -84,6 +85,10 @@ export default function TransactionMatch({ token, orgId, row, revision, cancel, 
     [c.name, c.category, c.status, c.total, c.total - c.prior], c.id, c.due_date);
   const visible = groupBills(report?.choices.filter(matches) ?? [], !receipt);
   const blocked = groupBills(report?.unavailable.filter(matches) ?? [], !receipt);
+  function matchLabel(c: Choice) {
+    if (c.over_budget > 0) return currency(c.over_budget) + " over budget";
+    return c.historical ? "Historical · already completed" : c.partial ? "Partial payment" : "Exact match";
+  }
   function choose(c?: Choice) {
     setSelected(c); setError("");
   }
@@ -109,7 +114,7 @@ export default function TransactionMatch({ token, orgId, row, revision, cancel, 
           {visible.map(group => {
             const c = group[0];
             if (group.length > 1) return <div className="bill-copies" key={c.id}>
-              <label>{c.name} · {c.category} · Due {formatDate(c.due_date)} · {currency(c.total - c.prior)}
+              <label>{c.name} · {c.category} · Due {formatDate(c.due_date)} · {currency(c.total - c.prior)} · {matchLabel(c)}
                 <select value={group.find(item => item.id === selected?.id)?.id ?? ""}
                   onChange={e => choose(group.find(item => String(item.id) === e.target.value))}>
                   <option value="">Choose one of {group.length} matching bill IDs</option>
@@ -122,14 +127,15 @@ export default function TransactionMatch({ token, orgId, row, revision, cancel, 
                 onChange={() => choose(c)}/>
               <span><strong>{c.name}</strong>
                 <small>#{c.id} · {c.category && c.category + " · "}Due {formatDate(c.due_date)}</small>
-                <small>{c.historical ? "Historical · already completed" : c.partial ? "Partial payment" : "Exact match"}</small></span>
+                <small>{matchLabel(c)}</small></span>
               <strong>{currency(c.total - c.prior)}{!c.historical && " due"}</strong>
             </label>;
           })}
         </fieldset> : <div role="status" className="match-preview">
           <strong>No eligible {noun} found</strong>
           {search.trim() && !blocked.length ? <p>Try part of the name, an amount or the due date.</p> :
-            <p>Choose an open {noun} with at least {currency(report.transaction.amount)} outstanding, or an unlinked historical record for this exact amount.</p>}
+            <p>Choose an open {noun} with at least {currency(report.transaction.amount)} outstanding, or an unlinked historical record for this exact amount.
+              {!receipt && " A larger expense can match a monthly budget in the same category and month, through its due date."}</p>}
           {search && <button type="button" className="ws-link" onClick={() => setSearch("")}>Clear search</button>}
         </div>}
         {blocked.length > 0 && <details className="plan-details" open={!visible.length}>
@@ -146,11 +152,15 @@ export default function TransactionMatch({ token, orgId, row, revision, cancel, 
         {visible.length > 0 && <>
         {selected && <div className="match-preview" aria-live="polite">
           <strong>{selected.name} · #{selected.id} · {currency(selected.total)} total</strong>
-          {selected.historical ? <p>This completed record will be linked to the existing transaction.</p> :
+          {selected.over_budget > 0 ? <p>
+            {currency(selected.prior)} previously paid + {currency(report.transaction.amount)} from this expense.{" "}
+            <strong>{currency(selected.over_budget)} over budget.</strong>{" "}
+            This month will be marked paid with {currency(0)} due. The planned amount and future months stay unchanged.
+          </p> : selected.historical ? <p>This completed record will be linked to the existing transaction.</p> :
             <p>{currency(selected.prior)} previously settled + {currency(report.transaction.amount)} from this transaction.{" "}
               {selected.partial ? currency(selected.remaining) + " will remain due." :
                 receipt ? "This payment will be marked received." : "This bill will be marked paid."}</p>}
-          {selected.category && selected.category !== row.category && <p>Spending stays under {String(row.category)}. The bill belongs to {selected.category}.</p>}
+          {!selected.over_budget && selected.category && selected.category !== row.category && <p>Spending stays under {String(row.category)}. The bill belongs to {selected.category}.</p>}
         </div>}
         <label>Note (optional)<input name="reason" value={reason} maxLength={300} disabled={saving || stale}
           onChange={e => setReason(e.target.value)} placeholder="Invoice number or reference"/></label>

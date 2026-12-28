@@ -5,6 +5,18 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Monthly budget overruns
+
+Branch `fix/monthly-budget-overruns` follows `2433500` on schema
+`b5a15e04d701`. No migration is needed. A manual expense above the amount
+outstanding can match an open monthly budget in its category from the start
+of the due month through the due date. The preview and confirmation use the
+same rules. Count the entire linked payment as settled, keep the planned
+amount and future schedule, and show the excess separately. Reversing an
+instalment only reopens the budget if the remaining payments fall below plan.
+One-time bills, historical entries, direct payments and receipts retain
+their existing limits.
+
 ## Bill search and duplicate prevention
 
 Branch `fix/bill-search-and-duplicates` follows `e918047` on the existing

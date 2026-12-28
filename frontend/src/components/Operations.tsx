@@ -178,7 +178,6 @@ export function OperationForm({ token, orgId, operation, records, cancel, done }
   const { kind, row } = operation;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const receipt = row.transaction_type === "inflow";
   const series = kind === "series";
   const group = kind === "group";
   const choices = records.filter(r => r.is_recurring && !r.series_id && r.status === "planned" && !Number(r.settled_amount));
@@ -200,11 +199,12 @@ export function OperationForm({ token, orgId, operation, records, cancel, done }
         await api.post(path(orgId)+"/series/group", {ids:[row.id, ...values.getAll("ids").map(Number)]});
         message = "Bills grouped. Select Manage series to change or extend the schedule.";
       } else {
-        await api.post(path(orgId)+"/transactions/"+row.id+"/"+kind, {
+        const { data } = await api.post(path(orgId)+"/transactions/"+row.id+"/"+kind, {
           reason: values.get("reason"), confirmed_amount: row.amount,
         });
-        message = "Instalment reversed. Record the correct amount under " +
-          (receipt ? "Customer payments." : "Budgets & bills.");
+        message = Number(data.remaining_amount) > 0
+          ? "Instalment reversed. " + currency(data.remaining_amount) + " still due."
+          : "Instalment reversed. The remaining payments still cover this budget.";
       }
       done(message);
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
@@ -233,7 +233,7 @@ export function OperationForm({ token, orgId, operation, records, cancel, done }
           <input type="checkbox" name="ids" value={String(r.id)}/>{String(r.name)} · {formatDate(String(r.due_date))} · {currency(Number(r.planned_amount))}
         </label>)}
       </> : <>
-        <p className="ws-help">This removes only this entry from balances and reports and reopens the amount due. The original stays in history. No bank transfer or refund is made.</p>
+        <p className="ws-help">This removes only this entry from balances and reports and recalculates the amount due. The original stays in history. No bank transfer or refund is made.</p>
         <label>Reason<input required name="reason" maxLength={300} placeholder="Why are you making this change?"/></label>
       </>}
       {error && <p role="alert">{error}</p>}

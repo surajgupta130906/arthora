@@ -381,9 +381,21 @@ Use fictional data in a disposable local workspace. Verify Alembic reports
 4. Try a ₹10,000 pending invoice with separate ₹3,000 and ₹7,000 inflows.
    Verify full receipt uses the final transaction date. Earlier entries than
    the issue date or previous instalment must be excluded.
-5. Check that an expense larger than the balance due cannot be matched.
+5. Check that an expense larger than a one-time bill’s balance cannot be matched.
    In another tab, settle the selected bill before confirming. A stale
    confirmation must fail without changing either record.
+
+### Monthly budget overrun
+
+1. Add a ₹3,000 monthly Parking budget due on the last day of this month
+   and a ₹5,000 Parking expense today. Check the bank balance.
+2. Choose **Match record**, search for `park` and select this month's budget.
+   Check the preview shows ₹2,000 over budget and ₹0 due. Confirm once.
+3. Verify the balance did not change again. Check the budget still shows
+   ₹3,000 planned, ₹5,000 paid, and no further forecast outflow for this
+   occurrence. Next month should still show ₹3,000 due.
+4. Reverse the expense in the test workspace. Verify the full ₹5,000 is
+   restored, the budget reopens and ₹3,000 is due again.
 
 ### Bill search and duplicate checks
 

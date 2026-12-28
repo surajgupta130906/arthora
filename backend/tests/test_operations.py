@@ -318,3 +318,74 @@ def test_search_explains_ineligible_records_and_refreshes_new_bills(payment_case
     assert all("snapshot" not in row for row in result["unavailable"])
     call(tx+"/match",{"kind":"budgets","source_id":small["id"],"confirmed_amount":3000,
                       "snapshot":result["choices"][0]["snapshot"]},409)
+
+
+def test_monthly_parking_overrun_preserves_plan_cash_and_later_months(payment_case):
+    from calendar import monthrange
+    call, _, post = payment_case
+    today = business_today()
+    due = today.replace(day=monthrange(today.year, today.month)[1])
+    bill = call("budgets", {"name":"Parking", "category":"Parking", "planned_amount":3000,
+        "due_date":str(due), "is_recurring":True, "months":2}, 201)
+    expense = call("transactions", {"account_id":post()["account_id"], "transaction_type":"outflow",
+        "category":"parking", "amount":5000, "transaction_date":day(0)}, 201)
+    path = f"transactions/{expense['id']}"
+    report = call(path+"/matches")
+    choice, = report["choices"]
+    assert choice["id"] == bill["id"] and choice["over_budget"] == 2000
+    assert choice["remaining"] == 0 and not choice["partial"]
+    assert "month" in report["unavailable"][0]["reason"]
+    confirm = {"kind":"budgets", "source_id":bill["id"], "confirmed_amount":5000, "snapshot":choice["snapshot"]}
+    cash = call("dashboard")["available_cash"]
+    forecast = call("forecast")["total_outflow"]
+    result = call(path+"/match", confirm)
+    assert result["status"] == "paid" and result["remaining"] == 0 and result["over_budget"] == 2000
+    call(path+"/match", confirm, 409)
+    current, following = sorted(call("budgets"), key=lambda row: row["due_date"])
+    assert current["planned_amount"] == 3000 and current["settled_amount"] == 5000
+    assert current["remaining_amount"] == 0 and following["remaining_amount"] == 3000
+    assert call("dashboard")["available_cash"] == cash == 45000
+    assert len(call("transactions")) == 1
+    assert call("forecast")["total_outflow"] == forecast - 3000
+    summary = call("budget-variance")
+    assert summary["spent"] == 5000 and summary["budget"] == 3000
+    assert summary["variance"] == -2000 and summary["outstanding"] == 0
+    call(f"budgets/{bill['id']}/void", {"confirmed_amount":5000})
+    assert call("dashboard")["available_cash"] == 50000
+    assert call("budget-variance")["spent"] == 0
+
+
+def test_monthly_overrun_after_partial_and_reversals(payment_case):
+    call, bill, post = payment_case
+    target = call("budgets", dict(bill, is_recurring=True, due_date=day(0), planned_amount=3000), 201)
+    path = f"budgets/{target['id']}"
+    call(path, dict(bill, is_recurring=True, due_date=day(0), planned_amount=3000,
+                    status="paid", posting=post(1000)), method="PUT")
+    first = call("transactions")[0]
+    tx = _manual(call, post, 4000)
+    choice, = call(tx+"/matches")["choices"]
+    assert choice["over_budget"] == 2000 and choice["prior"] == 1000
+    call(tx+"/match", {"kind":"budgets", "source_id":target["id"], "confirmed_amount":4000,
+                       "snapshot":choice["snapshot"]})
+    call(f"transactions/{first['id']}/reverse", {"confirmed_amount":1000, "reason":"Wrong bank"})
+    assert call("budgets")[0]["status"] == "paid"
+    assert call("budget-variance")["outstanding"] == 0
+    assert call("budget-variance")["variance"] == -1000
+    assert call(tx+"/reverse", {"confirmed_amount":4000, "reason":"Correction"})["remaining_amount"] == 3000
+    assert call("dashboard")["available_cash"] == 50000
+
+
+def test_overrun_requires_open_monthly_budget_same_category_and_period(payment_case):
+    call, bill, post = payment_case
+    monthly = dict(bill, planned_amount=3000, is_recurring=True, due_date=day(0))
+    wrong = call("budgets", dict(monthly, category="Parking"), 201)
+    call("budgets", dict(monthly, due_date=day(-1)), 201)
+    call("budgets", dict(monthly, is_recurring=False), 201)
+    tx = _manual(call, post, 5000)
+    report = call(tx+"/matches")
+    assert not report["choices"] and len(report["unavailable"]) == 3
+    call(tx+"/match", {"kind":"budgets", "source_id":wrong["id"], "confirmed_amount":5000,
+                       "snapshot":"0"*64}, 409)
+    call("expected-payments", {"source_name":"ABC", "source_type":"invoice", "amount":3000,
+          "due_date":day(0), "expected_date":day(0)}, 201)
+    assert not call(_manual(call,post,5000,"inflow")+"/matches")["choices"]

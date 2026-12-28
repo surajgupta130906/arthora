@@ -1,5 +1,6 @@
 """Reconcile a posted transaction without posting cash a second time."""
 import json
+from decimal import Decimal
 from hashlib import sha256
 
 from fastapi import HTTPException
@@ -14,6 +15,11 @@ from .history import snapshot
 def check_transaction(tx):
     if tx.reversed or tx.posting_key or tx.payment_id or tx.budget_id or tx.transaction_date > business_today():
         raise HTTPException(409, "Choose an unlinked, posted transaction. Refresh your transactions and try again.")
+
+
+def same_category(a, b):
+    # Match the category grouping used by the monthly variance report.
+    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
 
 
 def unavailable_reason(tx, parent, latest):
@@ -34,7 +40,14 @@ def unavailable_reason(tx, parent, latest):
             return "The recorded receipt date must match the transaction date."
     elif parent.status == ("pending" if receipt else "planned"):
         if tx.amount > parent.remaining_amount:
-            return "The transaction exceeds the amount still due."
+            if receipt or not parent.is_recurring:
+                return "The transaction exceeds the amount still due."
+            if not same_category(tx.category, parent.category):
+                return "Over-budget expenses must match the monthly budget category."
+            if not parent.due_date.replace(day=1) <= tx.transaction_date <= parent.due_date:
+                return "Over-budget expenses must be in the budget month, on or before the due date."
+            if parent.settled_amount + tx.amount >= Decimal("1e15"):
+                return "The total exceeds the supported payment amount."
         if latest and tx.transaction_date < latest:
             return f"Transaction predates the last instalment on {latest}."
     else:
@@ -59,8 +72,8 @@ def match_preview(tx, parent, latest):
     left = total - parent.settled_amount - tx.amount
     state = [snapshot(tx), snapshot(parent), latest]
     return {
-        **info, "remaining": left,
-        "historical": historical, "partial": bool(left),
+        **info, "remaining": max(Decimal(0), left), "over_budget": max(Decimal(0), -left),
+        "historical": historical, "partial": left > 0,
         "snapshot": sha256(json.dumps(state, default=str, sort_keys=True).encode()).hexdigest(),
     }
 
@@ -85,7 +98,8 @@ def candidates(db, org_id, tx):
                                 "reason": unavailable_reason(tx, parent, last)})
     # Suggest close matches first, but never infer a link from name or amount.
     choices.sort(key=lambda item: (
-        not receipt and item["category"].strip().casefold() != tx.category.strip().casefold(),
+        not receipt and not same_category(item["category"], tx.category),
+        bool(item["over_budget"]),
         item["partial"], abs((item["due_date"] - tx.transaction_date).days), item["id"]))
     return {"transaction": {"amount": str(tx.amount), "date": tx.transaction_date,
                             "category": tx.category, "account_id": tx.account_id,

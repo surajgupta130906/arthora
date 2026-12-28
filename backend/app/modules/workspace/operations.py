@@ -58,9 +58,12 @@ def reverse(org_id: int, record_id: int, payload: Correction,
     before = snapshot(parent)
     tx.reversed = True
     parent.settled_amount -= tx.amount
-    parent.status = "pending" if receipt else "planned"
     if receipt:
+        parent.status = "pending"
         parent.received_date = None
+    else:
+        # Reversing an earlier instalment can leave a monthly budget fully covered.
+        parent.status = "paid" if parent.settled_amount >= parent.planned_amount else "planned"
     log(db, member, "Reversed receipt" if receipt else "Reversed payment",
         {"reason": payload.reason, "transaction": snapshot(tx), "before": before, "after": snapshot(parent)})
     commit(db)
@@ -119,7 +122,7 @@ def match(org_id: int, record_id: int, payload: Match,
          "source_before": source_before, "source": snapshot(parent)})
     commit(db)
     return {"matched": tx.id, "name": preview["name"], "remaining": preview["remaining"],
-            "status": parent.status}
+            "status": parent.status, "over_budget": preview["over_budget"]}
 
 
 @router.get("/activity")

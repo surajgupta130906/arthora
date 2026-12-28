@@ -23,7 +23,10 @@ transaction reversal flag. Existing postings, users and amounts are preserved.
   or an inflow to settle an expected customer payment. Review the amount left
   and choose **Confirm match**. Cash and spending are already recorded.
   A smaller entry partially settles the item. A larger one cannot be split
-  across multiple bills. Exact historical matches are still supported.
+  across multiple bills. For an open **monthly** budget, a larger expense
+  in the same category and calendar month, on or before the due date, can
+  be matched in full. The preview shows the overrun. The plan stays unchanged
+  and the balance due becomes zero. Exact historical matches are still supported.
   Search with fragments such as `off ren` for Office Rent, a date, an amount
   or a bill ID. Expand **Why other records can’t be matched** for details.
 - **Budgets & bills** includes monthly schedule editing, optional automatic

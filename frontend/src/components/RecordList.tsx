@@ -131,6 +131,8 @@ export default function RecordList({ records, kind, actions, preset }: {
               <small>Each saved bill still counts separately. Actions apply to #{String(r.id)} only.</small>
             </div>}
             {r.status === "voided" && <small>{currency(Number(r.settled_amount))} reversed</small>}
+            {kind === "budgets" && status === "paid" && Number(r.settled_amount) > recordAmount(r) &&
+              <small>{currency(Number(r.settled_amount))} paid · {currency(Number(r.settled_amount) - recordAmount(r))} over budget</small>}
             {partial && <small>{currency(Number(r.settled_amount))} of {currency(recordAmount(r))} settled</small>}
           </div>
           {status && <span className={`ledger-tag ${status}`}>{display("status", status)}</span>}
