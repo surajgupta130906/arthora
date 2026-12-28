@@ -285,3 +285,17 @@ Use a fresh QA workspace. D is the day the workspace was seeded.
 
 Run `node --test tests/*.mjs` from the frontend with Node 24. Run
 `python -m pytest -q` from the backend with the virtual environment active.
+
+## Custom categories
+
+1. Start a Money spent transaction. Enter an amount and choose **Category**
+   → **Create custom category**. Enter “Office Supplies” and save the category.
+   The draft amount should remain and the category should be selected.
+2. Cancel the transaction. Refresh and open a new bill. Search for “offi”
+   and select Office Supplies with the keyboard or touch.
+3. Create “ office   SUPPLIES ” again. Expect the existing name to be selected
+   once. Blank names should fail. Cancel the bill and check that no amounts
+   changed. Creating a category alone never posts money.
+4. Check that the expense label is absent from Money received and from a
+   different workspace. An imported expense category should also be available
+   for a new bill.

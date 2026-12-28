@@ -246,3 +246,19 @@ class ExpectedPayment(Base):
     @property
     def remaining_amount(self) -> Decimal:
         return self.amount - self.settled_amount if self.status == "pending" else Decimal(0)
+
+
+class WorkspaceCategory(Base):
+    __tablename__ = "workspace_categories"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "movement", "name_key", name="uq_workspace_category"),
+        CheckConstraint("movement IN ('inflow','outflow')", name="ck_category_movement"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    organization_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    movement: Mapped[str] = mapped_column(String(10), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    name_key: Mapped[str] = mapped_column(
+        String(300).with_variant(String(300, collation="utf8mb4_bin"), "mysql"), nullable=False)

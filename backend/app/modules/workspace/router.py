@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.dates import business_today
 from app.modules.budgets.variance import monthly_variance
 from app.database.session import get_db
+from app.modules.workspace.categories import router as categories_router
 from app.modules.workspace.settlements import Posting, apply_record
 from app.modules.auth.dependencies import workspace_member, writable_workspace
 from app.modules.organizations.models import Membership
@@ -21,6 +22,7 @@ from app.modules.finance.service import account_positions, active_transactions, 
 from app.modules.forecasting.schemas import MultipleDelayScenarioRequest
 
 router = APIRouter(prefix="/api/v1/workspaces/{org_id}", tags=["Workspace records"])
+router.include_router(categories_router)
 
 
 class Record(BaseModel):

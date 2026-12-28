@@ -512,3 +512,47 @@ def test_locked_bills_not_suggested_for_rescheduling(payment_case):
     result = call("simulate-delays", {"delays":[{"payment_id":payment["id"], "delay_days":5}]})
     assert result["scenario"]["maximum_funding_gap"] == 30000
     assert [o["kind"] for o in result["planning"]["options"]] == ["collect"]
+
+
+def test_category_suggestions_are_private_durable_and_idempotent(workspace_client):
+    client, factory = workspace_client
+    owner, org, _ = register(client, "owner@example.com", "Owner")
+    stranger, other_org, user = register(client, "second@example.com", "Second")
+    path = f"/api/v1/workspaces/{org}/categories"
+    body = {"movement": "outflow", "name": "  दुकान   खर्च  "}
+    assert client.get(path + "?movement=outflow").status_code == 401
+    assert client.post(path, headers=stranger, json=body).status_code == 404
+    assert client.get(path + "?movement=outflow", headers=stranger).status_code == 404
+    assert client.post(path, headers=owner, json=body).json() == {"created": True, "name": "दुकान खर्च"}
+    assert client.post(path, headers=owner, json=body).json()["created"] is False
+    assert client.post(path, headers=owner, json=dict(body, name="  rEnT ")).json() == {"created": False, "name": "Rent"}
+    assert client.get(path + "?movement=inflow", headers=owner).json()["custom"] == []
+    assert client.get(f"/api/v1/workspaces/{other_org}/categories?movement=outflow",
+                      headers=stranger).json()["custom"] == []
+    with factory() as db:
+        db.add(Membership(user_id=user, organization_id=org, role=MembershipRole.VIEWER))
+        db.commit()
+    assert client.get(path + "?movement=outflow", headers=stranger).json()["custom"] == ["दुकान खर्च"]
+    assert client.post(path, headers=stranger, json=body).status_code == 403
+    for invalid in (dict(body, name="   "), dict(body, name="A"*101), dict(body, movement="transfer")):
+        assert client.post(path, headers=owner, json=invalid).status_code == 422
+
+
+def test_custom_category_reuse_between_bills_transactions_and_import(payment_case):
+    from app.core.dates import business_today
+    call, bill, post = payment_case
+    base = "categories?movement="
+    original = call("summary")
+    payload = {"name": " Machine   Repair ", "movement": "outflow"}
+    assert call("categories", payload) == {"name": "Machine Repair", "created": True}
+    assert call("categories", dict(payload, name="MACHINE repair"))["created"] is False
+    assert call("summary") == original
+    row = call("budgets", dict(bill, category="Machine Repair"), 201)
+    call("budgets", dict(bill, category="Packaging"), 201)
+    call(f"budgets/{row['id']}", status=204, method="DELETE")
+    csv = ("account_id,transaction_type,category,amount,transaction_date\n"
+           f"{post()['account_id']},inflow,Commissions,50,{business_today()}\n"
+           f"{post()['account_id']},outflow,PACKAGING,25,{business_today()}\n")
+    call("transactions/import", {"csv_text": csv})
+    assert [c.casefold() for c in call(base+"outflow")["custom"]] == ["machine repair", "packaging"]
+    assert call(base+"inflow")["custom"] == ["Commissions"]

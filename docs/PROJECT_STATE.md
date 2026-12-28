@@ -5,6 +5,19 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Custom categories checkpoint
+
+Branch `feature/custom-categories` builds on Iteration 4 commit `d222d02`.
+Migration `f63d128bd7a0` follows `a31c9572b4de` and creates only
+`workspace_categories`. Follow the local upgrade instructions below.
+Existing budgets and transactions remain intact. Downgrading drops the
+saved names table, including names that have never been used.
+
+Explicitly saved names persist across devices and record deletion. The
+selector also suggests existing categories from bills, transactions and CSV
+imports. Income and expense lists are separate. Only workspace members can
+read suggestions, and viewers cannot create names. The demo stays read-only.
+
 ## Iteration 4 checkpoint
 
 Branch `feature/iteration-4-budget-and-decisions` builds on the navigation

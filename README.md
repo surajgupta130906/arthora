@@ -6,6 +6,18 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Custom categories
+
+On `feature/custom-categories`, open **Category** in Transactions or Budgets
+& bills and choose **Create custom category**. Saving selects the new name
+without submitting the financial record. Expense and budget suggestions are
+shared across the business. Income suggestions are separate.
+
+This branch adds one table after Iteration 4. Stop the API, confirm your
+migration settings target the local database, then run
+`python -m alembic upgrade head` from `backend` before restarting the servers.
+The expected revision is `f63d128bd7a0`.
+
 ## Iteration 4 · Budget review and payment decisions
 
 On `feature/iteration-4-budget-and-decisions`, open **Budgets & bills** for a

@@ -1,0 +1,25 @@
+.category-field { display: grid; align-content: start; gap: 6px; min-width: 0; }
+.category-input { position: relative; min-width: 0; }
+.ws-form .category-input input { padding-right: 34px; }
+.category-input > svg { position: absolute; right: 11px; top: 13px; pointer-events: none; color: var(--muted); }
+.category-field > small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.category-menu, .category-dialog {
+  color: var(--text); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: 0 12px 36px #0003;
+}
+.category-menu { position: absolute; z-index: 8; inset: calc(100% + 5px) 0 auto; padding: 5px; }
+.category-options { max-height: min(180px, 30dvh); overflow-y: auto; overscroll-behavior: contain; }
+.application .category-menu button {
+  width: 100%; padding: 10px; background: transparent; text-align: left; border: none;
+  border-radius: 7px; color: var(--text); font-size: 14px; overflow-wrap: anywhere;
+}
+.application .category-menu button:is(:hover, .highlight, [aria-selected=true]) { background: var(--elevated); }
+.application .category-menu .category-add {
+  display: flex; align-items: center; gap: 6px; color: var(--accent-text); font-weight: 600;
+  border-top: 1px solid var(--border); margin-top: 4px;
+}
+.category-add svg { flex-shrink: 0; }
+.category-dialog { width: min(410px, calc(100% - 32px)); margin: auto; padding: 22px; }
+.category-dialog[open] { display: grid; gap: 15px; }
+.category-dialog::backdrop { background: #0008; }
+.ws-category-hints .ws-chip { max-width: 100%; overflow-wrap: anywhere; }

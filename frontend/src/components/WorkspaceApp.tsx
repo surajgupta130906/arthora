@@ -1,5 +1,6 @@
 import { expenseQuery, type Query } from "../lib/recordQuery";
 import { useSectionNavigation } from "./useSectionNavigation";
+import CategoryField from "./CategoryField";
 import BudgetReview from "./BudgetReview";
 import { ExtensionLimit, PaymentPlan } from "./PaymentPlan";
 import RecordList from "./RecordList";
@@ -22,8 +23,6 @@ import "./WorkspaceApp.css";
 
 type Page = WorkspacePage;
 const navigation = workspaceNavigation;
-const expenseCategories = ["Inventory", "Rent", "Salaries", "Electricity", "Transport", "Marketing", "Utilities", "Taxes", "Loan repayment", "Other"];
-const incomeCategories = ["Sales", "Customer receipt", "Services", "Interest", "Other income"];
 const kinds: RecordKind[] = ["accounts", "transactions", "expected-payments", "budgets"];
 function today() {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
@@ -300,7 +299,6 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
   }
   const value = (key: string, fallback = "") => String(editing?.[key] ?? fallback);
   const activeAccounts = accounts.filter(a => a.is_active !== false);
-  const categories = kind === "transactions" && direction === "inflow" ? incomeCategories : expenseCategories;
   const title = { accounts: "cash account", transactions: "transaction", "expected-payments": "customer payment", budgets: "budget or bill" }[kind];
   return <>
     <div className="ws-actions">
@@ -334,12 +332,8 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
             {activeAccounts.map(a => <option key={String(a.id)} value={String(a.id)}>{a.name} · {currency(a.balance)}</option>)}
           </select></label>
           {activeAccounts.length === 0 && <p className="ws-help">Create an active cash account first. <button type="button" className="ws-link" onClick={() => onNavigate("accounts")}>Open cash accounts</button></p>}
-          <label>Category<input name="category" list="ws-categories" value={selectedCategory} onChange={e => setSelectedCategory(e.target.value)} placeholder="Choose or type a category" required maxLength={100}/>
-            <datalist id="ws-categories">{categories.map(c => <option key={c} value={c}/>)}</datalist></label>
-          <div className="ws-category-hints"><small>Suggested categories</small>
-            <div className="ws-actions">{categories.map(c => <button type="button" key={c}
-              className={selectedCategory === c ? "ws-chip selected" : "ws-chip"} onClick={() => setSelectedCategory(c)}>{c}</button>)}</div>
-          </div>
+          <CategoryField key={direction} token={token} orgId={orgId} movement={direction}
+            value={selectedCategory} onChange={setSelectedCategory} quickPicks/>
           <label>Amount (₹)<input name="amount" type="number" min="0.01" step="0.01" defaultValue={value("amount")} required /></label>
           <label>Transaction date<input name="transaction_date" type="date" max={today()} defaultValue={value("transaction_date",today())} required /></label>
           <label>Note (optional)<input name="description" maxLength={500} defaultValue={value("description")} /></label>
@@ -361,8 +355,8 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
         </>}
         {isBill && !prior && <>
           <label>Bill or budget name<input name="name" defaultValue={value("name")} required maxLength={150}/></label>
-          <label>Category<input name="category" list="ws-budget-categories" defaultValue={value("category")} required maxLength={100}/>
-            <datalist id="ws-budget-categories">{expenseCategories.map(c => <option key={c} value={c}/>)}</datalist></label>
+          <CategoryField token={token} orgId={orgId} movement="outflow"
+            value={selectedCategory} onChange={setSelectedCategory}/>
           <label>Amount (₹)<input name="planned_amount" type="number" min="0.01" step="0.01" value={total} onChange={e => setTotal(e.target.value)} required /></label>
           <label>Due date<input name="due_date" type="date" defaultValue={value("due_date",today())} required /></label>
           <label>Priority<select name="priority" defaultValue={value("priority","normal")}>
