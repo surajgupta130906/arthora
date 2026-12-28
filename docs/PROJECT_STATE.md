@@ -5,6 +5,17 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Transaction matching fix
+
+Branch `fix/transaction-matching` follows `967ae8b` and uses the same
+`b5a15e04d701` schema. The API lists candidates for a specific unlinked
+transaction. The user explicitly chooses one. The server locks and rechecks
+both records, including the selected preview, before updating the outstanding
+balance and audit history. No extra posting is created. The original cash
+account, date, category and amount are preserved. The final receipt sets the
+actual receipt date. A partial receipt keeps the payment pending. The usual
+instalment reversal and whole-bill void controls apply to linked transactions.
+
 ## Iteration 4.5 checkpoint
 
 Branch `feature/iteration-4-5` follows `d2fded3`. Run the migration from

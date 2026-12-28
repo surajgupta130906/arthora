@@ -1,3 +1,4 @@
+import TransactionMatch from "./TransactionMatch";
 import { Activity as AuditTrail, Alerts, OperationForm, type Operation } from "./Operations";
 import Insights from "./Insights";
 import { expenseQuery, type Query } from "../lib/recordQuery";
@@ -352,7 +353,9 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
       <AuditTrail token={token} orgId={orgId} revision={revision}/>
       <Balances accounts={accounts}/>
     </>}
-    {operation && <OperationForm key={operation.kind + operation.row.id} token={token} orgId={orgId}
+    {operation?.kind === "match" ? <TransactionMatch key={String(operation.row.id)} token={token} orgId={orgId}
+      row={operation.row} cancel={() => setOperation(undefined)}
+      done={message => { setOperation(undefined); setNotice(message); onChange(); }}/> : operation && <OperationForm key={operation.kind + operation.row.id} token={token} orgId={orgId}
       operation={operation} records={records} cancel={() => setOperation(undefined)}
       done={message => { setOperation(undefined); setNotice(message); onChange(); }}/>}
     {adjusting && <BalanceAdjustment key={postingKey} name={String(adjusting.name)} current={String(adjusting.balance_exact)}
@@ -448,7 +451,7 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
       })) : records} actions={r => {
         if (r.is_adjustment) return <span className="ws-help">Balance correction</span>;
         if (r.payment_id || r.budget_id) return <>
-          <span className="ws-help">Linked transaction</span>
+          <span className="ws-help">{r.budget_id ? "Linked bill #" + r.budget_id : "Linked receipt #" + r.payment_id}</span>
           {canAdjust && <button className="ws-link" onClick={() => manage("reverse", r)}>Reverse instalment</button>}
         </>;
         const manageSeries = isBill && canAdjust && r.series_id ?

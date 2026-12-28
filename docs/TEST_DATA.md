@@ -365,3 +365,22 @@ Use fictional data in a disposable local workspace. Verify Alembic reports
 6. Add an unbudgeted expense. Mark its alert read, reload and change the
    amount. The new amount should appear unread. Delete the expense and
    check the alert clears. Browser notifications are optional.
+
+## Transaction matching regression
+
+1. In a fresh workspace create a ₹50,000 bank account, a planned ₹10,000
+   Rent bill due today and a separate ₹4,000 Rent expense dated today.
+   The bank is now ₹46,000. Leave the bill unpaid.
+2. Under Transactions choose **Match record** for the expense, select the
+   bill, verify ₹6,000 will remain due and click **Confirm match** without
+   a note. Check for one transaction, ₹46,000 in the account, ₹4,000 spent
+   and ₹6,000 unpaid in the budget and forecast.
+3. Match a separate ₹6,000 expense to the same bill. Verify Paid, ₹40,000
+   in the account, ₹10,000 spent, zero due and two transactions. The original
+   expenses should now show the linked bill ID. Review Activity history.
+4. Try a ₹10,000 pending invoice with separate ₹3,000 and ₹7,000 inflows.
+   Verify full receipt uses the final transaction date. Earlier entries than
+   the issue date or previous instalment must be excluded.
+5. Check that an expense larger than the balance due cannot be matched.
+   In another tab, settle the selected bill before confirming. A stale
+   confirmation must fail without changing either record.

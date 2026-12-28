@@ -19,7 +19,11 @@ transaction reversal flag. Existing postings, users and amounts are preserved.
   against single changes. Review a plan and save an approval with a note.
   Approval records the decision. Actual collection and payment remain manual.
 - **Transactions** includes **Activity history**, **Reverse instalment**
-  and **Match record** for historical payments.
+  and **Match record**. Select an existing expense to settle a planned bill,
+  or an inflow to settle an expected customer payment. Review the amount left
+  and choose **Confirm match**. Cash and spending are already recorded.
+  A smaller entry partially settles the item. A larger one cannot be split
+  across multiple bills. Exact historical matches are still supported.
 - **Budgets & bills** includes monthly schedule editing, optional automatic
   extension, report filters and separate filtered and full CSV downloads.
 - **Cash forecast** shows totals for the selected range. Open alerts above

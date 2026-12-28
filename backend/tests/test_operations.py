@@ -178,3 +178,102 @@ def test_viewer_can_read_but_cannot_change_or_approve(workspace_client):
     assert client.get(prefix+"activity",headers=owner).status_code == 200
     for endpoint in ("approvals", "transactions/1/reverse", "transactions/1/match", "series/group", "series/roll"):
         assert client.post(prefix+endpoint, headers=owner, json={}).status_code == 403
+
+
+def _manual(call, post, amount, direction="outflow", offset=0):
+    record = call("transactions", {"account_id": post()["account_id"], "transaction_type": direction,
+        "category": "Rent" if direction == "outflow" else "Sales", "transaction_date": day(offset),
+        "amount": amount}, 201)
+    return f"transactions/{record['id']}"
+
+
+def test_match_planned_bill_partial_and_full_without_reposting(payment_case):
+    call, bill, post = payment_case
+    bill = dict(bill, due_date=day(0))
+    target = call("budgets", bill, 201)
+    first = _manual(call, post, 4000)
+    choice, = call(first + "/matches")["choices"]
+    assert choice["partial"] and choice["remaining"] == 6000
+    payload = {"kind":"budgets", "source_id":target["id"], "confirmed_amount":4000, "snapshot":choice["snapshot"]}
+    before = call("dashboard")
+    assert call(first+"/match", payload)["remaining"] == 6000
+    call(first+"/match", payload, 409)
+    call(first+"/matches", status=409)
+    assert call("dashboard")["available_cash"] == before["available_cash"] == 46000
+    assert call("budget-variance")["outstanding"] == call("forecast")["total_outflow"] == 6000
+    assert call("budget-variance")["spent"] == 4000
+    assert len(call("transactions")) == 1
+    second = _manual(call, post, 6000)
+    preview, = call(second+"/matches")["choices"]
+    assert preview["prior"] == 4000 and not preview["partial"]
+    assert call(second+"/match", dict(payload, confirmed_amount=6000, snapshot=preview["snapshot"]))["status"] == "paid"
+    assert call("budget-variance")["spent"] == 10000
+    assert call("forecast")["total_outflow"] == 0
+    assert call("dashboard")["available_cash"] == 40000
+    assert len(call("transactions")) == 2
+    call(first+"/reverse", {"reason":"Wrong bill", "confirmed_amount":4000})
+    assert call("forecast")["total_outflow"] == 4000
+    assert call("dashboard")["available_cash"] == 44000
+
+
+def test_match_pending_receipt_checks_dates_and_uses_final_payment_date(payment_case):
+    call, _, post = payment_case
+    invoice = {"source_name":"ABC", "source_type":"invoice", "amount":10000,
+               "issued_date":day(-7), "due_date":day(-2), "expected_date":day(-2)}
+    item = call("expected-payments", invoice, 201)
+    assert not call(_manual(call,post,100,"inflow",-8)+"/matches")["choices"]
+    for i, amount in enumerate([3500, 6500]):
+        tx = _manual(call, post, amount, "inflow", i-1)
+        choice, = call(tx+"/matches")["choices"]
+        cash = call("dashboard")["available_cash"]
+        call(tx+"/match", {"kind":"expected-payments", "source_id":item["id"], "confirmed_amount":amount,
+                           "snapshot":choice["snapshot"]})
+        assert call("dashboard")["available_cash"] == cash
+        assert call("forecast")["total_inflow"] == (6500 if i == 0 else 0)
+        assert call("expected-payments")[0]["received_date"] == (None if i == 0 else day(0))
+    assert call("insights")["receipts"]["dated_count"] == 1
+
+
+def test_match_filters_and_stale_selection(payment_case):
+    call, bill, post = payment_case
+    target = call("budgets",bill,201)
+    call("budgets", dict(bill, status="cancelled"),201)
+    call("budgets", dict(bill, status="paid", posting=post()),201)
+    call("budgets", dict(bill, status="paid", already_recorded=True),201)
+    tx = _manual(call,post,4000)
+    assert call(_manual(call,post,11000)+"/matches")["choices"] == []
+    choice, = call(tx+"/matches")["choices"]
+    assert choice["id"] == target["id"]
+    payload = {"kind":"budgets","source_id":target["id"],"confirmed_amount":4000,"snapshot":choice["snapshot"]}
+    call(f"budgets/{target['id']}", dict(bill,status="paid",posting=post(2000)), method="PUT")
+    call(tx+"/match",payload,409)
+    assert call(_manual(call,post,2000,offset=-1)+"/matches")["choices"] == []
+    new, = call(tx+"/matches")["choices"]
+    assert new["remaining"] == 4000
+    call(tx+"/match",dict(payload, snapshot=new["snapshot"]))
+    full = _manual(call,post,10000)
+    historical, = call(full+"/matches")["choices"]
+    assert historical["historical"]
+    call(full+"/match", dict(payload, confirmed_amount=10000, source_id=historical["id"], snapshot=historical["snapshot"]))
+    assert call("activity")["items"][0]["action"] == "Matched historical transaction"
+
+
+def test_match_cannot_cross_workspaces_or_use_adjustments(workspace_client):
+    from uuid import uuid4
+    client, _ = workspace_client
+    a, org, _ = register(client, "matcha@example.com", "A")
+    b, other, _ = register(client, "matchb@example.com", "B")
+    first, second = [f"/api/v1/workspaces/{i}/" for i in (org,other)]
+    account = client.post(first+"accounts", headers=a, json={"name":"Bank","account_type":"bank",
+        "opening_date":day(-1),"opening_balance":1000}).json()["id"]
+    bill = {"name":"Other rent","category":"Rent","planned_amount":500,"due_date":day(0)}
+    foreign = client.post(second+"budgets", headers=b, json=bill).json()["id"]
+    tx = client.post(first+"transactions", headers=a, json={"account_id":account,"transaction_type":"outflow",
+        "category":"Rent","amount":500,"transaction_date":day(0)}).json()["id"]
+    url = first+f"transactions/{tx}/match"
+    assert client.get(url+"es", headers=a).json()["choices"] == []
+    assert client.get(url+"es", headers=b).status_code == 404
+    assert client.post(url, headers=a, json={"kind":"budgets","source_id":foreign,"confirmed_amount":500}).status_code == 404
+    adjustment = client.post(first+f"accounts/{account}/adjustments", headers=a, json={
+        "key":str(uuid4()),"mode":"subtract","expected_balance":500,"amount":100}).json()
+    assert client.get(first+f"transactions/{adjustment['transaction_id']}/matches", headers=a).status_code == 409

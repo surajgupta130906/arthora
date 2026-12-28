@@ -170,31 +170,20 @@ export function Approve({ token, orgId, plan, choice, saved }: Access & {
     </form>;
 }
 
-export type Operation = { kind: "reverse" | "match" | "series" | "group"; row: Row };
+type LedgerOperation = { kind: "reverse" | "series" | "group"; row: Row };
+export type Operation = LedgerOperation | { kind: "match"; row: Row };
 export function OperationForm({ token, orgId, operation, records, cancel, done }: Access & {
-  operation: Operation; records: Row[]; cancel: () => void; done: (message: string) => void;
+  operation: LedgerOperation; records: Row[]; cancel: () => void; done: (message: string) => void;
 }) {
   const { kind, row } = operation;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [matches, setMatches] = useState<Row[]>();
   const receipt = row.transaction_type === "inflow";
-  const source = receipt ? "expected-payments" : "budgets";
-  useEffect(() => {
-    if (kind !== "match") return;
-    let active = true;
-    workspaceClient(token).get<Row[]>(path(orgId)+"/"+source).then(({data}) => {
-      if (active) setMatches(data.filter(r => !Number(r.settled_amount) &&
-        (receipt ? r.status === "received" && r.received_date === row.transaction_date : r.status === "paid") &&
-        Number(r.amount ?? r.planned_amount) === Number(row.amount)));
-    }).catch(e => { if (active) setError(errorText(e)); });
-    return () => { active = false; };
-  }, [kind, orgId, source, receipt, token, row]);
   const series = kind === "series";
   const group = kind === "group";
   const choices = records.filter(r => r.is_recurring && !r.series_id && r.status === "planned" && !Number(r.settled_amount));
   const label = {series:"Manage monthly schedule", group:"Group existing monthly bills",
-    match:"Match historical record", reverse:"Reverse one instalment"}[kind];
+    reverse:"Reverse one instalment"}[kind];
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const values = new FormData(e.currentTarget);
@@ -213,9 +202,8 @@ export function OperationForm({ token, orgId, operation, records, cancel, done }
       } else {
         await api.post(path(orgId)+"/transactions/"+row.id+"/"+kind, {
           reason: values.get("reason"), confirmed_amount: row.amount,
-          ...(kind === "match" ? {kind:source, source_id:Number(values.get("source_id"))} : {})
         });
-        message = kind === "match" ? "Matched without moving cash." : "Instalment reversed. Record the correct amount under " +
+        message = "Instalment reversed. Record the correct amount under " +
           (receipt ? "Customer payments." : "Budgets & bills.");
       }
       done(message);
@@ -245,18 +233,12 @@ export function OperationForm({ token, orgId, operation, records, cancel, done }
           <input type="checkbox" name="ids" value={String(r.id)}/>{String(r.name)} · {formatDate(String(r.due_date))} · {currency(Number(r.planned_amount))}
         </label>)}
       </> : <>
-        {kind === "match" ? <>
-          <p className="ws-help">Choose a previously completed record for this exact amount. Matching locks the entry without moving money again.</p>
-          {!matches ? <p>Looking up eligible records…</p> : matches.length ? <label>Historical record<select name="source_id" required defaultValue="">
-            <option disabled value="">Select a record</option>
-            {matches.map(r => <option key={String(r.id)} value={String(r.id)}>#{String(r.id)} · {String(r.name ?? r.source_name)} · Due {formatDate(String(r.due_date))}</option>)}
-          </select></label> : <p className="ws-help">No unlinked {receipt ? "receipts with this amount and receipt date" : "paid bills with this amount"}.</p>}
-        </> : <p className="ws-help">This removes only this entry from balances and reports and reopens the amount due. The original stays in history. No bank transfer or refund is made.</p>}
+        <p className="ws-help">This removes only this entry from balances and reports and reopens the amount due. The original stays in history. No bank transfer or refund is made.</p>
         <label>Reason<input required name="reason" maxLength={300} placeholder="Why are you making this change?"/></label>
       </>}
       {error && <p role="alert">{error}</p>}
       <div className="ws-form-actions">
-        <button className="ws-primary" disabled={busy || (kind === "match" && !matches?.length)}>{series ? "Save schedule" : group ? "Group bills" : kind === "match" ? "Confirm match" : "Confirm reversal"}</button>
+        <button className="ws-primary" disabled={busy}>{series ? "Save schedule" : group ? "Group bills" : "Confirm reversal"}</button>
         <button className="ws-secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button>
       </div>
     </form>

@@ -20,6 +20,7 @@ from app.modules.forecasting.router import run_forecast, run_multiple_delay_scen
 from app.modules.forecasting.schemas import MultipleDelayScenarioRequest
 from app.modules.organizations.models import Membership
 from .history import log, commit, snapshot
+from .matching import candidates, check_transaction, match_preview
 
 router = APIRouter()
 
@@ -69,6 +70,18 @@ def reverse(org_id: int, record_id: int, payload: Correction,
 class Match(Correction):
     kind: Literal["budgets", "expected-payments"]
     source_id: int = Field(gt=0)
+    reason: str = Field(default="", max_length=300)
+    snapshot: str | None = Field(default=None, min_length=64, max_length=64)
+
+
+@router.get("/transactions/{record_id}/matches")
+def list_matches(org_id: int, record_id: int, member: Membership = Depends(writable_workspace),
+                 db: Session = Depends(get_db)):
+    tx = db.scalar(select(Transaction).where(Transaction.organization_id == org_id,
+                                             Transaction.id == record_id))
+    if not tx:
+        raise HTTPException(404, "Transaction not found.")
+    return candidates(db, org_id, tx)
 
 
 @router.post("/transactions/{record_id}/match")
@@ -77,24 +90,36 @@ def match(org_id: int, record_id: int, payload: Match,
     receipt = payload.kind == "expected-payments"
     parent = locked(db, ExpectedPayment if receipt else BudgetItem, org_id, payload.source_id)
     tx = locked(db, Transaction, org_id, record_id)
-    total = parent.amount if receipt else parent.planned_amount
-    if (parent.status != ("received" if receipt else "paid") or parent.settled_amount
-            or tx.reversed or tx.posting_key or tx.budget_id or tx.payment_id
-            or tx.transaction_type != ("inflow" if receipt else "outflow")
-            or tx.amount != total or total != payload.confirmed_amount
-            or (receipt and parent.received_date != tx.transaction_date)):
-        raise HTTPException(409, "Select an unlinked historical record of the same amount, direction and receipt date.")
-    before = snapshot(tx)
+    check_transaction(tx)
+    link = Transaction.payment_id if receipt else Transaction.budget_id
+    latest = db.scalar(select(Transaction.transaction_date).where(
+        Transaction.organization_id == org_id, link == parent.id, Transaction.reversed.is_(False)
+    ).order_by(Transaction.transaction_date.desc()).limit(1).with_for_update())
+    preview = match_preview(tx, parent, latest)
+    # Previous clients could only confirm exact, already-completed records.
+    if (not preview or tx.amount != payload.confirmed_amount
+            or (payload.snapshot is None and not preview["historical"])
+            or (payload.snapshot is not None and preview["snapshot"] != payload.snapshot)):
+        raise HTTPException(409, "These records no longer match. Refresh the list and review the amount and dates.")
+
+    before, source_before = snapshot(tx), snapshot(parent)
     tx.posting_key = str(uuid4())
+    parent.settled_amount += tx.amount
     if receipt:
         tx.payment_id = parent.id
+        if not preview["partial"]:
+            parent.status = "received"
+            parent.received_date = tx.transaction_date
     else:
         tx.budget_id = parent.id
-    parent.settled_amount = total
-    log(db, member, "Matched historical transaction", {"reason": payload.reason, "before": before,
-        "after": snapshot(tx), "source": snapshot(parent)})
+        if not preview["partial"]:
+            parent.status = "paid"
+    log(db, member, "Matched historical transaction" if preview["historical"] else "Matched transaction",
+        {"reason": payload.reason, "before": before, "after": snapshot(tx),
+         "source_before": source_before, "source": snapshot(parent)})
     commit(db)
-    return {"matched": tx.id}
+    return {"matched": tx.id, "name": preview["name"], "remaining": preview["remaining"],
+            "status": parent.status}
 
 
 @router.get("/activity")
