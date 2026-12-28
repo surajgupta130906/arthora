@@ -104,7 +104,7 @@ export default function RecordList({ records, kind, actions, preset }: {
         const movement = String(r.transaction_type ?? "");
         const Icon = kind === "accounts" ? Landmark : kind === "budgets" ? CalendarDays :
           kind === "expected-payments" ? ReceiptText : movement === "inflow" ? ArrowDownLeft : ArrowUpRight;
-        const details = kind === "accounts" ? [r.account_type ?? r.type, r.balance == null ? "Opening balance" : "Current balance"] :
+        const details = kind === "accounts" ? [r.account_type ?? r.type, r.opening_balance != null ? "Opening balance " + currency(Number(r.opening_balance)) : null] :
           kind === "transactions" ? [r.account_name, r.description] :
           kind === "budgets" ? [r.category, r.priority, r.is_recurring ? "Recurring" : "One-time"] :
           [r.source_type, r.notes, r.received_date ? `Received ${formatDate(String(r.received_date))}` :
@@ -120,9 +120,11 @@ export default function RecordList({ records, kind, actions, preset }: {
             {partial && <small>{currency(Number(r.settled_amount))} of {currency(recordAmount(r))} settled</small>}
           </div>
           {status && <span className={`ledger-tag ${status}`}>{display("status", status)}</span>}
-          <div className="ledger-money"><strong className={movement === "inflow" ? "positive" : ""}>
+          <div className="ledger-money">
+            {kind === "accounts" && <small>Current balance</small>}
+            <strong className={movement === "inflow" ? "positive" : ""}>
             {movement ? movement === "inflow" ? "+" : "−" : ""}{partial ? currency(Number(r.remaining_amount)) + " left" : currency(recordAmount(r))}</strong>
-            {r[dateKey] && <small>{dateKey === "due_date" ? "Due " : ""}{formatDate(String(r[dateKey]))}</small>}
+            {r[dateKey] && <small>{dateKey === "due_date" ? "Due " : dateKey === "opening_date" ? "Opened " : ""}{formatDate(String(r[dateKey]))}</small>}
           </div>
           {controls && <div className="ledger-actions">{controls}</div>}
         </article>;

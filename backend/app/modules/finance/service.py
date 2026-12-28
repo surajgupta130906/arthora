@@ -1,7 +1,7 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.core.dates import business_today
@@ -14,15 +14,6 @@ from app.modules.budgets.models import BudgetItem
 
 
 ZERO = Decimal("0")
-
-
-def get_accounts(db: Session, org_id: int):
-
-    return db.scalars(
-        select(FinancialAccount).where(
-            FinancialAccount.organization_id == org_id
-        )
-    ).all()
 
 
 def active_transactions(org_id: int):
@@ -60,47 +51,36 @@ def get_budget_items(db: Session, org_id: int):
     ).all()
 
 
-def get_account_balances(db: Session, org_id: int):
-
+def account_positions(db: Session, org_id: int):
+    """One current balance per account, with the original opening amount intact."""
     today = business_today()
+    signed = case(
+        (Transaction.transaction_type == "inflow", Transaction.amount),
+        else_=-Transaction.amount,
+    )
+    # Aggregate once for the entire workspace. Keep the cutoff independent
+    # of the dashboard's rolling 30-day expense window.
+    movements = (
+        active_transactions(org_id)
+        .with_only_columns(Transaction.account_id, func.sum(signed).label("net"))
+        .join(FinancialAccount, FinancialAccount.id == Transaction.account_id)
+        .where(FinancialAccount.organization_id == org_id,
+               Transaction.transaction_date.between(FinancialAccount.opening_date, today))
+        .group_by(Transaction.account_id)
+        .subquery()
+    )
+    rows = db.execute(
+        select(FinancialAccount, movements.c.net)
+        .outerjoin(movements, movements.c.account_id == FinancialAccount.id)
+        .where(FinancialAccount.organization_id == org_id)
+        .order_by(FinancialAccount.id)
+    )
+    return [(account, account.opening_balance + (net or ZERO) if account.opening_date <= today else ZERO)
+            for account, net in rows]
 
-    accounts = get_accounts(db, org_id)
-    transactions = get_transactions(db, org_id)
 
-    balances = {
-        account.id: account.opening_balance
-        for account in accounts
-        if account.opening_date <= today
-    }
-
-    opening_dates = {
-        account.id: account.opening_date
-        for account in accounts
-    }
-
-    for transaction in transactions:
-
-        account_id = transaction.account_id
-
-        if account_id not in balances:
-            continue
-
-        if not (
-            opening_dates[account_id]
-            <= transaction.transaction_date
-            <= today
-        ):
-            continue
-
-        if transaction.transaction_type == "inflow":
-
-            balances[account_id] += transaction.amount
-
-        else:
-
-            balances[account_id] -= transaction.amount
-
-    return balances
+def get_account_balances(db: Session, org_id: int):
+    return {account.id: balance for account, balance in account_positions(db, org_id)}
 
 
 def get_dashboard(db: Session, org_id: int):
@@ -108,17 +88,12 @@ def get_dashboard(db: Session, org_id: int):
     today = business_today()
     period_start = today - timedelta(days=29)
 
-    accounts = get_accounts(db, org_id)
+    positions = account_positions(db, org_id)
     transactions = get_transactions(db, org_id)
     payments = get_expected_payments(db, org_id)
     budgets = get_budget_items(db, org_id)
 
-    balances = get_account_balances(db, org_id)
-
-    available_cash = sum(
-        balances.values(),
-        ZERO
-    )
+    available_cash = sum((balance for _, balance in positions), ZERO)
 
     total_inflow = ZERO
     total_outflow = ZERO
@@ -151,7 +126,7 @@ def get_dashboard(db: Session, org_id: int):
 
     expected_inflow = sum(
         (
-            payment.amount - payment.settled_amount
+            payment.remaining_amount
             for payment in payments
             if payment.status == "pending"
         ),
@@ -160,7 +135,7 @@ def get_dashboard(db: Session, org_id: int):
 
     planned_expenses = sum(
         (
-            item.planned_amount - item.settled_amount
+            item.remaining_amount
             for item in budgets
             if item.status == "planned"
         ),
@@ -193,9 +168,9 @@ def get_dashboard(db: Session, org_id: int):
                 "type": account.account_type,
                 "opening_date": account.opening_date,
                 "is_active": account.is_active,
-                "balance": balances.get(account.id, ZERO),
+                "balance": balance,
             }
-            for account in accounts
+            for account, balance in positions
         ],
         "transaction_count": len(transactions),
         "period_start": period_start,

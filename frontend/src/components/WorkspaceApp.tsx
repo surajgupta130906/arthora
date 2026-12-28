@@ -1,6 +1,6 @@
 import { expenseQuery, type Query } from "../lib/recordQuery";
 import RecordList from "./RecordList";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import axios from "axios";
 import {
   Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3,
@@ -50,7 +50,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [accounts, setAccounts] = useState<FinancialRecord[]>([]);
+  const updates = useRef<BroadcastChannel | null>(null);
   useEffect(() => {
     if (!token) return;
     let active = true;
@@ -65,13 +65,20 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
     return () => { active = false; };
   }, [token]);
   useEffect(() => {
-    if (!token || !orgId) return;
-    let active = true;
-    workspaceClient(token).get<FinancialRecord[]>(`/workspaces/${orgId}/accounts`).then(({ data }) => {
-      if (active) setAccounts(data);
-    }).catch(e => { if (active) setError(errorMessage(e)); });
-    return () => { active = false; };
-  }, [token, orgId, revision]);
+    if (!token || !orgId || typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("arthora-ledger");
+    updates.current = channel;
+    channel.onmessage = event => {
+      if (event.data === orgId) setRevision(n => n + 1);
+    };
+    return () => { channel.close(); updates.current = null; };
+  }, [token, orgId]);
+
+  function refreshWorkspace() {
+    setRevision(n => n + 1);
+    // Share only an invalidation signal. Every tab reloads via its own session.
+    updates.current?.postMessage(orgId);
+  }
 
   async function authenticate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true); setError("");
@@ -86,7 +93,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
     catch { setError("Local session cleared. Server sign-out could not be confirmed."); }
     finally {
       sessionStorage.removeItem("arthora-session"); setToken(""); setIdentity(null);
-      setOrgId(null); setAccounts([]); setPreset(undefined); setPage("Overview");
+      setOrgId(null); setPreset(undefined); setPage("Overview");
     }
   }
   function navigate(next: Page, filter?: Query) {
@@ -134,11 +141,11 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
         </div></section>
         {error && <div className="ws-alert" role="alert">{error}</div>}
         {isKind(page) && <Records preset={preset} key={`${orgId}-${page}`} token={token} orgId={orgId} kind={page}
-          accounts={accounts} onChange={() => setRevision(n => n + 1)} onNavigate={navigate} />}
+          revision={revision} onChange={refreshWorkspace} onNavigate={navigate} />}
         {page === "Overview" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />}
         {page === "Forecast" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} forecast />}
-        {page === "Decision Lab" && <Decision key={orgId} token={token} orgId={orgId} onNavigate={navigate} dark={dark} />}
-        {page === "Insights" && <Insights key={orgId} token={token} orgId={orgId} />}
+        {page === "Decision Lab" && <Decision key={`${orgId}-${revision}`} token={token} orgId={orgId} onNavigate={navigate} dark={dark} />}
+        {page === "Insights" && <Insights key={`${orgId}-${revision}`} token={token} orgId={orgId} />}
         {page === "Profile" && <section className="panel ws-card ws-form">
           <h2>Account details</h2><p>{identity.full_name}</p><p>{identity.email}</p>
           <label>Business workspace<select value={orgId} onChange={e => setOrgId(Number(e.target.value))}>
@@ -150,8 +157,20 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   </AppShell>;
 }
 
-function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }: {
-  preset?: Query; token: string; orgId: number; kind: RecordKind; accounts: FinancialRecord[];
+function Balances({ accounts }: { accounts: { id: number; name: string; balance: number | string }[] }) {
+  if (!accounts.length) return null;
+  return <section className="cash-breakdown" aria-label="Current account balances">
+    {accounts.map(a => <div key={a.id}>
+      <span>{a.name}</span>
+      <strong className={Number(a.balance) < 0 ? "negative" : ""}>{currency(a.balance)}</strong>
+    </div>)}
+  </section>;
+}
+
+type Account = FinancialRecord & { id: number; name: string; balance: number | string };
+
+function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }: {
+  preset?: Query; token: string; orgId: number; kind: RecordKind; revision: number;
   onChange: () => void; onNavigate: (page: Page) => void;
 }) {
   const [records, setRecords] = useState<FinancialRecord[]>([]);
@@ -160,7 +179,7 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [version, setVersion] = useState(0);
+  const [accounts, setAccounts] = useState<Account[]>([]);
   const [direction, setDirection] = useState(String(editing?.transaction_type ?? "inflow"));
   const [paymentStatus, setPaymentStatus] = useState("pending");
   const [postingKey, setPostingKey] = useState("");
@@ -179,11 +198,20 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
-    workspaceClient(token).get<FinancialRecord[]>(`/workspaces/${orgId}/${kind}`).then(({ data }) => {
-      if (active) { setRecords(data); setLoading(false); }
-    }).catch(e => { if (active) { setError(errorMessage(e)); setLoading(false); } });
+    const api = workspaceClient(token);
+    const path = `/workspaces/${orgId}`;
+    const accountRequest = api.get<Account[]>(`${path}/accounts`);
+    const listRequest = kind === "accounts" ? accountRequest : api.get<FinancialRecord[]>(`${path}/${kind}`);
+    Promise.all([accountRequest, listRequest]).then(([cash, list]) => {
+      if (!active) return;
+      setAccounts(cash.data);
+      setRecords(list.data);
+      setLoading(false);
+    }).catch(e => {
+      if (active) { setError(errorMessage(e)); setLoading(false); }
+    });
     return () => { active = false; };
-  }, [token, orgId, kind, version]);
+  }, [token, orgId, kind, revision]);
   function open(record: FinancialRecord | null, settle = false) {
     setEditing(record); setDirection(String(record?.transaction_type ?? "inflow"));
     setPaymentStatus(settle ? finalStatus : String(record?.status ?? (isBill ? "planned" : "pending")));
@@ -230,7 +258,7 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
       setShowForm(false); setEditing(null);
       setNotice(posting ? `Transaction recorded. ${balance ? currency(balance) + " outstanding." : "Fully settled."}`
         : Number(data.months) > 1 ? `${data.months} monthly bills scheduled.` : "Record saved.");
-      setVersion(n => n+1); onChange();
+      onChange();
     } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
   }
   async function remove(record: FinancialRecord) {
@@ -242,7 +270,7 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
     setError(""); setBusy(true);
     try {
       await workspaceClient(token).delete(`/workspaces/${orgId}/${kind}/${record.id}`);
-      setNotice("Record deleted."); setVersion(n => n+1); onChange();
+      setNotice("Record deleted."); onChange();
     } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
   }
   async function voidBill(record: FinancialRecord) {
@@ -261,7 +289,7 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
       });
       setShowForm(false); setEditing(null);
       setNotice(`Bill voided. ${amount} in linked expenses reversed.`);
-      setVersion(n => n + 1); onChange();
+      onChange();
     } catch (err) { setError(errorMessage(err)); }
     finally { setBusy(false); window.scrollTo(0, 0); }
   }
@@ -271,7 +299,7 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
     try {
       const { data } = await workspaceClient(token).post<{ imported: number }>(
         `/workspaces/${orgId}/transactions/import`, { csv_text: await file.text() });
-      setNotice(`Imported ${data.imported} transactions.`); setVersion(n => n+1); onChange();
+      setNotice(`Imported ${data.imported} transactions.`); onChange();
     } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
   }
   const value = (key: string, fallback = "") => String(editing?.[key] ?? fallback);
@@ -288,6 +316,7 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
     </div>
     {error && <div className="ws-alert" role="alert">{error}</div>}
     {notice && <div className="ws-notice" role="status">{notice}</div>}
+    {kind === "transactions" && <Balances accounts={accounts}/>}
     {showForm && <section className="panel ws-card">
       <h2>{posting ? isBill ? "Pay bill" : "Record receipt" : editing ? "Edit " + title : "Add " + title}</h2>
       {prior > 0 && <p>{String(editing?.name ?? editing?.source_name)} · {currency(prior)} already recorded</p>}
@@ -296,6 +325,7 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
           <label>Account name<input name="name" defaultValue={value("name")} placeholder="Current account" required /></label>
           <label>Account type<select name="account_type" defaultValue={value("account_type","bank")}>
             <option value="bank">Bank</option><option value="cash">Cash</option><option value="other">Other</option></select></label>
+          {editing && <p className="ws-help">Current balance {currency(Number(editing.balance))}. Changes to the opening balance adjust current cash by the same amount.</p>}
           <label>Opening balance (₹)<input name="opening_balance" type="number" step="0.01" defaultValue={value("opening_balance","0")} required /></label>
           <label>Opening date<input name="opening_date" type="date" max={today()} defaultValue={value("opening_date",today())} required /></label>
           <label>Active<select name="is_active" defaultValue={value("is_active","true")}><option value="true">Yes</option><option value="false">No</option></select></label>
@@ -305,7 +335,7 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
             <option value="inflow">Money received</option><option value="outflow">Money spent</option></select></label>
           <label>Cash account<select name="account_id" defaultValue={value("account_id")} required>
             <option value="" disabled>Select account</option>
-            {activeAccounts.map(a => <option key={String(a.id)} value={String(a.id)}>{String(a.name)}</option>)}
+            {activeAccounts.map(a => <option key={String(a.id)} value={String(a.id)}>{a.name} · {currency(a.balance)}</option>)}
           </select></label>
           {activeAccounts.length === 0 && <p className="ws-help">Create an active cash account first. <button type="button" className="ws-link" onClick={() => onNavigate("accounts")}>Open cash accounts</button></p>}
           <label>Category<input name="category" list="ws-categories" value={selectedCategory} onChange={e => setSelectedCategory(e.target.value)} placeholder="Choose or type a category" required maxLength={100}/>
@@ -358,7 +388,7 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
           <div className="ws-form">
             <label>{isBill ? "Pay from" : "Deposit into"}<select name="cash_account" required defaultValue="">
               <option value="" disabled>Choose account</option>
-              {activeAccounts.map(a => <option key={String(a.id)} value={String(a.id)}>{String(a.name)}</option>)}
+              {activeAccounts.map(a => <option key={String(a.id)} value={String(a.id)}>{a.name} · {currency(a.balance)}</option>)}
             </select></label>
             <label>{isBill ? "Payment date" : "Actual receipt date"}<input type="date" name="date_paid" required max={today()} defaultValue={today()}/></label>
             <label>Amount to record<select value={partial ? "part" : "full"} onChange={e => setPartial(e.target.value === "part")}>
@@ -404,10 +434,10 @@ function Summary({ token, orgId, revision, onNavigate, dark, forecast = false }:
   useEffect(() => {
     let active = true;
     const api = workspaceClient(token);
-    Promise.all([
-      api.get<Dashboard>(`/workspaces/${orgId}/dashboard`),
-      api.get<Forecast>(`/workspaces/${orgId}/forecast`),
-    ]).then(([d, f]) => { if (active) { setDashboard(d.data); setProjection(f.data); } })
+    api.get<{ dashboard: Dashboard; forecast: Forecast }>(`/workspaces/${orgId}/summary`)
+      .then(({ data }) => {
+        if (active) { setDashboard(data.dashboard); setProjection(data.forecast); setError(""); }
+      })
       .catch(e => { if (active) setError(errorMessage(e)); });
     return () => { active = false; };
   }, [token, orgId, revision]);
@@ -425,6 +455,7 @@ function Summary({ token, orgId, revision, onNavigate, dark, forecast = false }:
 
     <div className="metrics-grid">{metrics.map(([name, amount, detail]) => <MetricCard key={name}
       label={name} value={currency(amount)} detail={detail} />)}</div>
+    {!forecast && <Balances accounts={dashboard.accounts}/>}
     <div className={forecast ? "ws-chart-full" : "analytics-grid"}>
       <section className="panel">
         <div className="panel-heading"><div><h2>Future cash balance</h2><p>Scheduled future cash movements</p></div><ChartNoAxesCombined size={22}/></div>

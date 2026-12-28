@@ -61,7 +61,7 @@ def build_forecast_events(
                     today,
                     payment.expected_date
                 ),
-                amount=payment.amount - payment.settled_amount,
+                amount=payment.remaining_amount,
                 event_type="inflow",
             )
         )
@@ -79,7 +79,7 @@ def build_forecast_events(
                     today,
                     item.due_date
                 ),
-                amount=item.planned_amount - item.settled_amount,
+                amount=item.remaining_amount,
                 event_type="outflow",
                 priority=item.priority,
             )

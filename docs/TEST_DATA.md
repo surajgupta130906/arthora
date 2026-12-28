@@ -207,3 +207,21 @@ unpaid remainder. Use it only for data entry mistakes. It cannot issue a bank
 refund or undo a real payment. For historical bills without links, deleting
 the bill alone leaves manually entered expenses unchanged. Inspect the exact
 transaction before correcting it. Similar names or amounts cannot prove a match.
+
+### Check account balances and forecast updates
+
+Use a fresh QA workspace. Keep Cash forecast open in a second tab in the same
+browser and workspace. Check the figures below without refreshing either tab.
+
+| Action | Current account | Cash counter | Cash today | Forecast closing |
+|---|---:|---:|---:|---:|
+| Start | ₹48,000 | ₹22,000 | ₹70,000 | ₹70,000 |
+| Spend ₹1,500 from Cash counter on Utilities today | ₹48,000 | ₹20,500 | ₹68,500 | ₹68,500 |
+| Edit that expense to ₹500 and move it to Current account | ₹47,500 | ₹22,000 | ₹69,500 | ₹69,500 |
+| Delete that expense | ₹48,000 | ₹22,000 | ₹70,000 | ₹70,000 |
+| Increase planned Staff wages from ₹80,000 to ₹85,000 | ₹48,000 | ₹22,000 | ₹70,000 | ₹65,000 |
+
+The Cash counter opening balance stays at ₹5,000 throughout. After the first
+expense, the Overview chart should show ₹6,500 for Utilities. After deletion
+it should show ₹5,000 again. Move the Staff wages due date to another future
+day and check that the forecast timeline moves the outflow to that day.

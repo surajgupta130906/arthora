@@ -101,3 +101,7 @@ class BudgetItem(Base):
         server_default=func.now(),
         nullable=False
     )
+
+    @property
+    def remaining_amount(self) -> Decimal:
+        return self.planned_amount - self.settled_amount if self.status == "planned" else Decimal(0)

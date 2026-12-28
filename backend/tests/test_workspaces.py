@@ -199,7 +199,7 @@ def payment_case(workspace_client):
         response = client.request(method or ("POST" if body else "GET"), base + path,
                                   headers=headers, json=body)
         assert response.status_code == status, response.text
-        return response.json()
+        return response.json() if response.content else None
     account = call("accounts", {"name":"Bank", "account_type":"bank", "opening_balance":50000,
         "opening_date":str(today - timedelta(days=30))}, 201)
     bill = {"name":"Office rent", "planned_amount":10000, "category":"Rent",
@@ -324,3 +324,94 @@ def test_void_rejects_unlinked_and_foreign_bills(payment_case, workspace_client)
                            headers=other, json={"confirmed_amount": 10000})
     assert response.status_code == 404
     assert call("dashboard")["available_cash"] == 40000
+
+
+def check_cash_links(call, expected, *, planned=0, pending=0, spent=0):
+    """Every representation should reconcile with the same ledger and schedule."""
+    accounts = call("accounts")
+    assert {a["name"]: a["balance"] for a in accounts} == expected
+    summary = call("summary")
+    dashboard, forecast = summary["dashboard"], summary["forecast"]
+    assert dashboard == call("dashboard")
+    assert forecast == call("forecast")
+    assert {a["name"]: a["balance"] for a in dashboard["accounts"]} == expected
+    cash = sum(expected.values())
+    assert dashboard["available_cash"] == forecast["opening_balance"] == cash
+    assert dashboard["planned_expenses"] == forecast["total_outflow"] == planned
+    assert dashboard["expected_inflow"] == forecast["total_inflow"] == pending
+    assert dashboard["projected_balance"] == forecast["closing_balance"] == cash + pending - planned
+    assert dashboard["total_outflow"] == sum(c["amount"] for c in dashboard["expense_categories"]) == spent
+    return forecast["timeline"]
+
+
+def test_account_reconciliation_across_mutations_and_import(payment_case):
+    from datetime import timedelta
+    from app.core.dates import business_today
+    call, _, post = payment_case
+    today = business_today()
+    secondary = {"name": "Cash", "account_type": "cash", "opening_balance": 22000,
+                 "opening_date": str(today - timedelta(days=60))}
+    account = call("accounts", secondary, 201)
+    assert account["balance"] == 22000
+    tx = {"account_id": account["id"], "transaction_type": "outflow", "category": "Freight",
+          "transaction_date": str(today), "amount": "1500.75"}
+    row = call("transactions", tx, 201)
+    path = f"transactions/{row['id']}"
+    check_cash_links(call, {"Bank": 50000, "Cash": 20499.25}, spent=1500.75)
+    assert call("accounts")[1]["opening_balance"] == 22000
+    call(path, dict(tx, account_id=post()["account_id"], amount=500), method="PUT")
+    check_cash_links(call, {"Bank": 49500, "Cash": 22000}, spent=500)
+    call(path, dict(tx, transaction_type="inflow", amount=300), method="PUT")
+    check_cash_links(call, {"Bank": 50000, "Cash": 22300})
+    call(path, status=204, method="DELETE")
+    check_cash_links(call, {"Bank": 50000, "Cash": 22000})
+    # Older movements affect cash, but are excluded from 30-day charts.
+    csv = ("account_id,transaction_type,category,amount,transaction_date\n"
+           f"{account['id']},outflow,Fuel,900,{today - timedelta(days=35)}\n"
+           f"{account['id']},inflow,Sales,150,{today}\n")
+    call("transactions/import", {"csv_text": csv})
+    check_cash_links(call, {"Bank": 50000, "Cash": 21250})
+    updated = call(f"accounts/{account['id']}", dict(secondary, opening_balance=20000), method="PUT")
+    assert updated["balance"] == 19250
+    check_cash_links(call, {"Bank": 50000, "Cash": 19250})
+
+
+def test_budget_and_receipt_reconcile_after_schedule_and_ledger_changes(payment_case):
+    from datetime import timedelta
+    from app.core.dates import business_today
+    call, bill, post = payment_case
+    today = business_today()
+    account = call("accounts", {"name": "Cash", "account_type": "cash", "opening_balance": 22000,
+                                "opening_date": str(today)}, 201)
+    cash = {"Bank": 50000, "Cash": 22000}
+    item = call("budgets", bill, 201)
+    path = f"budgets/{item['id']}"
+    check_cash_links(call, cash, planned=10000)
+    changed = dict(bill, planned_amount=14000, due_date=str(today + timedelta(days=14)))
+    call(path, changed, method="PUT")
+    events = check_cash_links(call, cash, planned=14000)
+    assert events[0]["date"] == changed["due_date"]
+    call(path, dict(changed, status="cancelled"), method="PUT")
+    assert check_cash_links(call, cash) == []
+    call(path, status=204, method="DELETE")
+    assert check_cash_links(call, cash) == []
+    item = call("budgets", changed, 201)
+    path = f"budgets/{item['id']}"
+    payment = dict(post(4000), account_id=account["id"])
+    call(path, dict(changed, status="paid", posting=payment), method="PUT")
+    check_cash_links(call, {"Bank": 50000, "Cash": 18000}, planned=10000, spent=4000)
+    call(path, dict(changed, status="paid", posting=post(10000, 4000)), method="PUT")
+    check_cash_links(call, {"Bank": 40000, "Cash": 18000}, spent=14000)
+    call(path + "/void", {"confirmed_amount": 14000})
+    check_cash_links(call, cash)
+    receipt = {"source_name":"ABC Stores", "source_type":"invoice", "amount":12000,
+               "expected_date":changed["due_date"], "due_date":changed["due_date"]}
+    invoice = call("expected-payments", receipt, 201)
+    check_cash_links(call, cash, pending=12000)
+    route = f"expected-payments/{invoice['id']}"
+    deposit = dict(post(3000), account_id=account["id"])
+    call(route, dict(receipt, received_date=str(today), status="received", posting=deposit), method="PUT")
+    check_cash_links(call, {"Bank": 50000, "Cash": 25000}, pending=9000)
+    scenario = call("simulate-delays", {"delays":[{"payment_id":invoice["id"],"delay_days":7}]})
+    assert scenario["total_delayed_amount"] == 9000
+    assert scenario["scenario"]["closing_balance"] == 84000

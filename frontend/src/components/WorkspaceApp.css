@@ -131,3 +131,25 @@
 @container (max-width: 640px) {
   .ledger-row .ledger-actions { grid-area: 3 / 1 / 4 / -1; }
 }
+
+.cash-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+}
+.cash-breakdown > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  gap: 6px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.cash-breakdown span { color: var(--muted); }
+.cash-breakdown strong { font-weight: 600; }

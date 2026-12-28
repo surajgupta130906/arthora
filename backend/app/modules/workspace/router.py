@@ -16,7 +16,7 @@ from app.modules.auth.dependencies import workspace_member, writable_workspace
 from app.modules.organizations.models import Membership
 from app.modules.finance.models import FinancialAccount, Transaction, ExpectedPayment
 from app.modules.budgets.models import BudgetItem
-from app.modules.finance.service import active_transactions
+from app.modules.finance.service import account_positions, active_transactions, get_account_balances
 from app.modules.forecasting.schemas import MultipleDelayScenarioRequest
 
 router = APIRouter(prefix="/api/v1/workspaces/{org_id}", tags=["Workspace records"])
@@ -98,8 +98,7 @@ def serialize(record):
     if isinstance(record, BudgetItem) and record.status == "cancelled" and record.settled_amount > 0:
         data["status"] = "voided"
     if isinstance(record, (BudgetItem, ExpectedPayment)):
-        total = record.planned_amount if isinstance(record, BudgetItem) else record.amount
-        data["remaining_amount"] = total - record.settled_amount if record.status in ("pending", "planned") else 0
+        data["remaining_amount"] = record.remaining_amount
     return data
 
 
@@ -133,10 +132,16 @@ def install_records(path: str, model, schema):
         except HTTPException:
             db.rollback()
             raise
-        return serialize(record)
+        result = serialize(record)
+        if model is FinancialAccount:
+            result["balance"] = get_account_balances(db, record.organization_id)[record.id]
+        return result
 
     def list_records(org_id: int, member: Membership = Depends(workspace_member),
                      db: Session = Depends(get_db)):
+        if model is FinancialAccount:
+            return [{**serialize(account), "balance": balance}
+                    for account, balance in account_positions(db, org_id)]
         query = (active_transactions(org_id) if model is Transaction else
                  select(model).where(model.organization_id == org_id))
         records = db.scalars(query.order_by(model.id)).all()
@@ -205,6 +210,14 @@ def void_bill(org_id: int, record_id: int, payload: VoidBill,
     bill.status = "cancelled"
     db.commit()
     return serialize(bill)
+
+
+@router.get("/summary")
+def summary(org_id: int, member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):
+    """Read related cards and the timeline in the same database transaction."""
+    from app.modules.finance.service import get_dashboard
+    from app.modules.forecasting.router import run_forecast
+    return {"dashboard": get_dashboard(db, org_id), "forecast": run_forecast(db, org_id)}
 
 
 @router.get("/dashboard")

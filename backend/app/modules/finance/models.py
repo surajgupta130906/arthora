@@ -242,3 +242,7 @@ class ExpectedPayment(Base):
         server_default=func.now(),
         nullable=False
     )
+
+    @property
+    def remaining_amount(self) -> Decimal:
+        return self.amount - self.settled_amount if self.status == "pending" else Decimal(0)
