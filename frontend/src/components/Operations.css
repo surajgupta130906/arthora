@@ -55,3 +55,10 @@
   .match-choice { grid-template-columns: 20px minmax(0,1fr); gap: 6px 10px; }
   .match-choice > strong { grid-column: 2; }
 }
+.bill-copies { font-size: 13px; color: var(--text); margin-block: 8px; }
+.bill-copies select {
+  display: block; margin-block: 5px; padding: 8px; width: 100%; max-width: 340px;
+  min-height: 40px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); color: var(--text);
+}
+.match-list .match-preview + .match-preview { margin-top: 6px; }

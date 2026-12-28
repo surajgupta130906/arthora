@@ -354,7 +354,7 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
       <Balances accounts={accounts}/>
     </>}
     {operation?.kind === "match" ? <TransactionMatch key={String(operation.row.id)} token={token} orgId={orgId}
-      row={operation.row} cancel={() => setOperation(undefined)}
+      row={operation.row} revision={revision} cancel={() => setOperation(undefined)}
       done={message => { setOperation(undefined); setNotice(message); onChange(); }}/> : operation && <OperationForm key={operation.kind + operation.row.id} token={token} orgId={orgId}
       operation={operation} records={records} cancel={() => setOperation(undefined)}
       done={message => { setOperation(undefined); setNotice(message); onChange(); }}/>}

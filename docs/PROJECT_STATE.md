@@ -5,6 +5,20 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Bill search and duplicate prevention
+
+Branch `fix/bill-search-and-duplicates` follows `e918047` on the existing
+`b5a15e04d701` schema. Restart both servers together. No migration is needed.
+The matcher refreshes after workspace changes and explains ineligible rows.
+Both lists support partial search and group identical bills for review by ID.
+No existing records are removed or revalued.
+
+Repeated active bills with the same normalized name, category, amount, date
+and payment state are rejected on entry. Include a separate invoice reference
+in the name for distinct obligations with otherwise identical details.
+Manual schedule changes reject the full batch on collision. Automatic renewals
+skip existing slots, record the dates in activity and continue with other months.
+
 ## Transaction matching fix
 
 Branch `fix/transaction-matching` follows `967ae8b` and uses the same

@@ -24,8 +24,12 @@ transaction reversal flag. Existing postings, users and amounts are preserved.
   and choose **Confirm match**. Cash and spending are already recorded.
   A smaller entry partially settles the item. A larger one cannot be split
   across multiple bills. Exact historical matches are still supported.
+  Search with fragments such as `off ren` for Office Rent, a date, an amount
+  or a bill ID. Expand **Why other records can’t be matched** for details.
 - **Budgets & bills** includes monthly schedule editing, optional automatic
   extension, report filters and separate filtered and full CSV downloads.
+  Identical saved bills appear together. Use **Review by ID** to inspect each
+  before changing it. Each active ID still contributes to financial totals.
 - **Cash forecast** shows totals for the selected range. Open alerts above
   any workspace section for overdue items, overspending and cash shortages.
   Where supported you can enable browser notifications while the app is open.

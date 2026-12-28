@@ -384,3 +384,17 @@ Use fictional data in a disposable local workspace. Verify Alembic reports
 5. Check that an expense larger than the balance due cannot be matched.
    In another tab, settle the selected bill before confirming. A stale
    confirmation must fail without changing either record.
+
+### Bill search and duplicate checks
+
+1. In a test workspace, record a ₹3,000 expense. Open **Match record** and
+   search for `off ren`. Leave the matcher open.
+2. In **Budgets & bills**, create a planned Office Rent bill for ₹10,000.
+   Return to Transactions. Confirm the search remains and the new bill appears.
+3. Try to save the same bill again with extra spaces and different letter case.
+   Expect a duplicate warning and no increase in forecast obligations.
+   A bill due next month should appear separately.
+4. Match the expense to the first bill. Check ₹7,000 remains due and the
+   balance stays unchanged. An ₹8,000 expense should show why it cannot match.
+5. If older identical bills exist, verify one row with an ID selector. Check
+   the selected ID before editing. Each saved ID retains its own history.

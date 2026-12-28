@@ -20,6 +20,7 @@ from app.modules.organizations.models import Membership
 from app.modules.finance.models import ADJUSTMENT_PREFIX, FinancialAccount, Transaction, ExpectedPayment
 from app.modules.budgets.models import BudgetItem, BillSeries
 from . import operations, series
+from .bill_duplicates import check_bills, identity, lock_bills
 from .history import snapshot, log
 from app.modules.finance.service import account_positions, active_transactions, get_account_balances, locked_balance
 from app.modules.forecasting.schemas import MultipleDelayScenarioRequest
@@ -132,10 +133,15 @@ def install_records(path: str, model, schema):
 
     def save(db, record, payload, creating, member):
         before = None if creating else snapshot(record)
+        previous = identity(record) if model is BudgetItem and not creating else None
         try:
             with db.no_autoflush:
                 validate(db, record.organization_id, payload)
                 apply_record(db, record, payload, creating)
+            if model is BudgetItem and (creating or previous != identity(record) or
+                                        (before and before["status"] == "cancelled")):
+                siblings = [r for r in db.new if isinstance(r, BudgetItem) and r is not record]
+                check_bills(db, record.organization_id, [record, *siblings])
             if model is BudgetItem and not creating and record.series_id and not payload.posting:
                 series_row = db.scalar(select(BillSeries).where(BillSeries.id == record.series_id,
                     BillSeries.organization_id == record.organization_id).with_for_update())
@@ -177,12 +183,16 @@ def install_records(path: str, model, schema):
 
     def create_record(org_id: int, payload: schema, member: Membership = Depends(writable_workspace),
                       db: Session = Depends(get_db)):
+        if model is BudgetItem:
+            lock_bills(db, org_id)
         record = model(organization_id=org_id)
         db.add(record)
         return save(db, record, payload, True, member)
 
     def update_record(org_id: int, record_id: int, payload: schema,
                       member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+        if model is BudgetItem:
+            lock_bills(db, org_id)
         record = find(db, org_id, record_id)
         return save(db, record, payload, False, member)
 

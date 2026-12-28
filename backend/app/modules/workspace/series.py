@@ -16,6 +16,7 @@ from app.modules.auth.dependencies import writable_workspace
 from app.modules.budgets.models import BillSeries, BudgetItem
 from app.modules.organizations.models import Membership
 from .history import log, commit, snapshot
+from .bill_duplicates import lock_bills, identity, check_bills, duplicates
 
 router = APIRouter()
 
@@ -102,6 +103,7 @@ def roll(db, series):
 @router.put("/budgets/{record_id}/series")
 def edit(org_id: int, record_id: int, payload: EditSeries,
          member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    lock_bills(db, org_id)
     series = db.scalar(select(BillSeries).join(BudgetItem, BudgetItem.series_id == BillSeries.id).where(
         BudgetItem.id == record_id, BudgetItem.organization_id == org_id,
         BillSeries.organization_id == org_id).with_for_update())
@@ -116,17 +118,21 @@ def edit(org_id: int, record_id: int, payload: EditSeries,
     series.template = payload.model_dump(mode="json", include={"name","priority","category","amount","day"})
     series.rolling = payload.rolling
     series.version += 1
-    updated = []
+    updated, changed = [], []
     for row in rows:
         if payload.scope == "new" or (payload.scope == "following" and row.series_month < first):
             continue
         if row.status != "planned" or row.settled_amount or not row.is_recurring:
             continue
+        previous = identity(row)
         updated.append(snapshot(row))
         for field, value in occurrence(series.template, row.series_month).items():
             setattr(row, field, value)
+        if previous != identity(row):
+            changed.append(row)
     extend(db, series, payload.append_months)
     added = payload.append_months + (roll(db, series) if series.rolling else 0)
+    check_bills(db, org_id, changed + [b for b in db.new if isinstance(b, BudgetItem)])
     log(db, member, "Changed monthly schedule", {"before": before, "after": snapshot(series),
         "previous_bills": updated, "added": added})
     commit(db)
@@ -135,14 +141,21 @@ def edit(org_id: int, record_id: int, payload: EditSeries,
 
 @router.post("/series/roll")
 def roll_due(org_id: int, member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    lock_bills(db, org_id)
     due = db.scalars(select(BillSeries).where(BillSeries.organization_id == org_id,
         BillSeries.rolling.is_(True), BillSeries.next_month < month_start(business_today(), 12))
         .order_by(BillSeries.id).with_for_update()).all()
-    total = 0
+    counts = {series.id: roll(db, series) for series in due}
+    skipped = {series.id: [] for series in due}
+    # An older overlapping schedule must not prevent other renewals or alerts.
+    generated = [row for row in db.new if isinstance(row, BudgetItem)]
+    for row, _ in duplicates(db, org_id, generated):
+        skipped[row.series_id].append(row.due_date)
+        counts[row.series_id] -= 1
+        db.expunge(row)
     for series in due:
-        count = roll(db, series)
         series.version += 1
-        log(db, member, "Extended monthly schedule", {"series": series.id, "added": count})
-        total += count
+        log(db, member, "Extended monthly schedule", {"series": series.id,
+            "added": counts[series.id], "skipped_duplicate_dates": skipped[series.id]})
     commit(db)
-    return {"added": total}
+    return {"added": sum(counts.values())}

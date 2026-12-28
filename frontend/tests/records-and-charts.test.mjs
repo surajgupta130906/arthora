@@ -60,3 +60,22 @@ test("Insights opens exact customer names and keeps outstanding and received inv
   assert.deepEqual(ids("pending"), [4, 1]);
   assert.deepEqual(ids("received"), [2]);
 });
+
+import { groupBills, partialSearch } from "../src/lib/recordQuery.ts";
+
+test("bill lookup accepts partial words across fields, rupees, dates and IDs", () => {
+  const find = term => partialSearch(term, ["North Office Rent", "Property", 12500], 873, "2027-01-25");
+  for (const term of [" off  reN ", "pro nort", "₹12,5", "25 jan", "#873", "25/01"]) assert.ok(find(term), term);
+  assert.equal(find("office dec"), false);
+  assert.equal(find("#125"), false);
+  const bills = [{name:"North Office Rent",category:"Property",id:873,planned_amount:12500,due_date:"2027-01-25"}];
+  assert.deepEqual(selectRecords(bills,"budgets",{...initialQuery("budgets"),search:"reN    PROP"}),bills);
+});
+
+test("group repeated bill IDs and exact copies before pagination, keep separate dates and statuses", () => {
+  const bill = {id:1,name:"Shop Rent",category:"Property",planned_amount:5000,due_date:"2027-01-21",status:"planned"};
+  const records = [bill,bill,{...bill,id:2,name:" SHOP   rent "},{...bill,id:3,due_date:"2027-02-21"},
+    {...bill,id:4,status:"paid"},{...bill,id:5,settled_amount:2000}];
+  assert.deepEqual(groupBills(records).map(g=>g.map(b=>b.id)),[[1,2],[3],[4],[5]]);
+  assert.equal(groupBills(records,false).length,records.length);
+});

@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowUpRight, ArrowUpDown, ChevronLeft, ChevronRight, Landmark,
   CalendarDays, ReceiptText, Search, SlidersHorizontal } from "lucide-react";
 import { currency, formatDate } from "../lib/format";
-import { filterValue, dateFields, initialQuery, recordAmount, recordName, selectRecords, sortLabels,
+import { groupBills, filterValue, dateFields, initialQuery, recordAmount, recordName, selectRecords, sortLabels,
   type Query, type SortOrder } from "../lib/recordQuery";
 import type { FinancialRecord, RecordKind } from "../services/workspaceApi";
 
@@ -47,7 +47,9 @@ export default function RecordList({ records, kind, actions, preset }: {
   const hasDate = records.some(r => r[dateKey]);
   const settings = config[kind];
   const invalid = Boolean(query.from && query.until && query.from > query.until);
-  const list = selectRecords(records, kind, query);
+  const [selectedIds, setSelectedIds] = useState<Record<string, string>>({});
+  const filtered = selectRecords(records, kind, query);
+  const list = groupBills(filtered, kind === "budgets");
   const pages = Math.ceil(list.length / pageSize);
   const current = Math.min(page, Math.max(0, pages - 1));
   const offset = current * pageSize;
@@ -95,19 +97,22 @@ export default function RecordList({ records, kind, actions, preset }: {
     </div>}
     <div className="ledger-summary" ref={summary} tabIndex={-1}>
       <span role="status">{list.length ? `${offset+1}–${Math.min(offset+pageSize, list.length)} of ${list.length}` : "0 results"}
-        {list.length !== records.length && ` · ${records.length} total`}
+        {list.length < filtered.length && " · Similar bills grouped by due date"}
+        {filtered.length !== records.length && ` · ${records.length} records total`}
         {hasDate && ` · ${settings.date}`}</span>
       {Boolean(changed) && <button className="ws-link" onClick={() => update(initialQuery(kind))}>Reset</button>}
     </div>
     {invalid ? <p role="alert">Choose an end date on or after the start date.</p> :
       !list.length ? <p className="ledger-empty">No matching records. Try a different search or reset the filters.</p> :
-      list.slice(offset, offset + pageSize).map(r => {
+      list.slice(offset, offset + pageSize).map(group => {
+        const key = String(group[0].id);
+        const r = group.find(item => String(item.id) === selectedIds[key]) ?? group[0];
         const movement = String(r.transaction_type ?? "");
         const Icon = kind === "accounts" ? Landmark : kind === "budgets" ? CalendarDays :
           kind === "expected-payments" ? ReceiptText : movement === "inflow" ? ArrowDownLeft : ArrowUpRight;
         const details = kind === "accounts" ? [r.account_type ?? r.type, r.opening_balance != null ? "Opening balance " + currency(Number(r.opening_balance)) : null] :
           kind === "transactions" ? [r.account_name, r.description] :
-          kind === "budgets" ? [r.category, r.priority, r.is_recurring ? "Recurring" : "One-time"] :
+          kind === "budgets" ? ["#" + r.id, r.category, r.priority, r.is_recurring ? "Recurring" : "One-time"] :
           [r.source_type, r.notes, r.received_date ? `Received ${formatDate(String(r.received_date))}` :
             r.status === "pending" && r.expected_date ? `Expected ${formatDate(String(r.expected_date))}` : null];
         const status = String(r.status ?? (r.is_active == null ? "" : r.is_active ? "active" : "inactive"));
@@ -117,6 +122,14 @@ export default function RecordList({ records, kind, actions, preset }: {
           <span className={`ledger-icon ${movement}`}><Icon size={18}/></span>
           <div className="ledger-info"><strong>{recordName(r)}</strong>
             <small>{details.filter(Boolean).join(" · ")}</small>
+            {group.length > 1 && <div className="bill-copies">
+              <label>{group.length} matching bills · Review by ID
+                <select value={String(r.id)} onChange={e => setSelectedIds({...selectedIds, [key]: e.target.value})}>
+                  {group.map(b => <option key={String(b.id)} value={String(b.id)}>#{String(b.id)} · {String(b.priority)} · {b.is_recurring ? "Monthly" : "One-time"}</option>)}
+                </select>
+              </label>
+              <small>Each saved bill still counts separately. Actions apply to #{String(r.id)} only.</small>
+            </div>}
             {r.status === "voided" && <small>{currency(Number(r.settled_amount))} reversed</small>}
             {partial && <small>{currency(Number(r.settled_amount))} of {currency(recordAmount(r))} settled</small>}
           </div>

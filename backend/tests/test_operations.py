@@ -165,6 +165,13 @@ def test_monthly_cursor_never_recreates_deleted_or_past_bills(payment_case, monk
     monkeypatch.setattr(series, "business_today", lambda:date(2027,2,1))
     assert call("series/roll", method="POST")["added"] == 1
     assert max(b["due_date"] for b in call("budgets")) == "2028-01-31"
+    # February is already planned. March should still be generated.
+    call("budgets", dict(bill, name="Rent", category="Office", planned_amount=200, due_date="2028-02-29"), 201)
+    monkeypatch.setattr(series, "business_today", lambda:date(2027,4,1))
+    assert call("series/roll", method="POST")["added"] == 1
+    dates = [b["due_date"] for b in call("budgets")]
+    assert dates.count("2028-02-29") == dates.count("2028-03-31") == 1
+    assert call("series/roll", method="POST")["added"] == 0
 
 
 def test_viewer_can_read_but_cannot_change_or_approve(workspace_client):
@@ -277,3 +284,37 @@ def test_match_cannot_cross_workspaces_or_use_adjustments(workspace_client):
     adjustment = client.post(first+f"accounts/{account}/adjustments", headers=a, json={
         "key":str(uuid4()),"mode":"subtract","expected_balance":500,"amount":100}).json()
     assert client.get(first+f"transactions/{adjustment['transaction_id']}/matches", headers=a).status_code == 409
+
+
+def test_no_duplicate_bills_or_overlapping_series(payment_case):
+    call, bill, _ = payment_case
+    first = call("budgets", bill, 201)
+    call("budgets", dict(bill, name=" Office   RENT ", category="RENT", planned_amount="10000.00"),409)
+    assert len(call("budgets")) == 1
+    assert call("forecast")["total_outflow"] == 10000
+    second = call("budgets", dict(bill,due_date=day(5)),201)
+    call(f"budgets/{second['id']}", bill, 409, "PUT")
+    # A collision in the last generated month must roll back the entire batch.
+    call("budgets", dict(bill,due_date="2030-03-31"),201)
+    call("budgets",dict(bill,is_recurring=True,months=3,due_date="2030-01-31"),409)
+    assert len(call("budgets")) == 3
+    call(f"budgets/{first['id']}",dict(bill,status="cancelled"),method="PUT")
+    call("budgets",bill,201)
+    call(f"budgets/{first['id']}",bill,409,"PUT")
+
+
+def test_search_explains_ineligible_records_and_refreshes_new_bills(payment_case):
+    call, bill, post = payment_case
+    small = call("budgets",dict(bill, planned_amount=2000),201)
+    paid = call("budgets",dict(bill, name="Old invoice",status="paid",posting=post()),201)
+    tx = _manual(call,post,3000)
+    result = call(tx+"/matches")
+    assert not result["choices"]
+    reasons = {i["id"]:i["reason"] for i in result["unavailable"]}
+    assert "exceeds" in reasons[small["id"]] and "linked" in reasons[paid["id"]]
+    new = call("budgets",bill,201)
+    result = call(tx+"/matches")
+    assert [r["id"] for r in result["choices"]] == [new["id"]]
+    assert all("snapshot" not in row for row in result["unavailable"])
+    call(tx+"/match",{"kind":"budgets","source_id":small["id"],"confirmed_amount":3000,
+                      "snapshot":result["choices"][0]["snapshot"]},409)
