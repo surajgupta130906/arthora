@@ -1,3 +1,4 @@
+import Insights from "./Insights";
 import { expenseQuery, type Query } from "../lib/recordQuery";
 import { useSectionNavigation } from "./useSectionNavigation";
 import BalanceAdjustment from "./BalanceAdjustment";
@@ -48,7 +49,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   const [identity, setIdentity] = useState<WorkspaceIdentity | null>(null);
   const [register, setRegister] = useState(false);
   const [orgId, setOrgId] = useState<number | null>(null);
-  const { page, navigate, preset, renderSection, resetSections } = useSectionNavigation<Page>("Overview");
+  const { page, navigate, presets, renderSection, resetSections } = useSectionNavigation<Page>("Overview");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -136,12 +137,12 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
         </div></section>
         {error && <div className="ws-alert" role="alert">{error}</div>}
         {kinds.map(kind => renderSection(kind,
-          <Records canAdjust={org?.role !== "viewer"} preset={kind === "transactions" ? preset : undefined} token={token} orgId={orgId} kind={kind}
+          <Records canAdjust={org?.role !== "viewer"} preset={presets[kind]} token={token} orgId={orgId} kind={kind}
             revision={revision} onChange={refreshWorkspace} onNavigate={navigate} />))}
         {renderSection("Overview", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
         {renderSection("Forecast", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} forecast />)}
         {renderSection("Decision Lab", <Decision token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
-        {renderSection("Insights", <Insights token={token} orgId={orgId} revision={revision} />)}
+        {renderSection("Insights", <Insights dark={dark} onNavigate={navigate} token={token} orgId={orgId} revision={revision} />)}
         {renderSection("Profile", <section className="panel ws-card ws-form">
           <h2>Account details</h2><p>{identity.full_name}</p><p>{identity.email}</p>
           <label>Business workspace<select value={orgId} onChange={e => { resetSections(); setOrgId(Number(e.target.value)); }}>
@@ -618,53 +619,5 @@ function Decision({ token, orgId, revision, onNavigate, dark }: {
       <p className="ws-help"><CircleHelp size={15}/> Review affected bills and discuss any date changes with suppliers before acting.</p>
     </section>}
     {comparison?.revision === revision && !!requested?.length && <PaymentPlan result={comparison.result}/>}
-  </>;
-}
-
-function Insights({ token, orgId, revision }: { token: string; orgId: number; revision: number }) {
-  const [analytics, setAnalytics] = useState<{ monthly: { month: string; category: string; amount: number }[];
-    anomalies: { id: number; category: string; amount: number }[] } | null>(null);
-  const [analysisRequest, setAnalysisRequest] = useState(0);
-  const [analysis, setAnalysis] = useState<{
-    request: number; revision: number; data?: Record<string, unknown>; error?: string;
-  }>();
-  const [error, setError] = useState("");
-  const busy = analysisRequest > 0 && (analysis?.request !== analysisRequest || analysis.revision !== revision);
-  const risk = busy ? undefined : analysis?.data;
-
-  useEffect(() => {
-    let active = true;
-    workspaceClient(token).get(`/workspaces/${orgId}/analytics`)
-      .then(({ data }) => { if (active) { setAnalytics(data); setError(""); } })
-      .catch(e => { if (active) { setAnalytics(null); setError(errorMessage(e)); } });
-    return () => { active = false; };
-  }, [token, orgId, revision]);
-  useEffect(() => {
-    if (!analysisRequest) return;
-    let active = true;
-    workspaceClient(token).get(`/workspaces/${orgId}/risk-intelligence`)
-      .then(({ data }) => { if (active) setAnalysis({ request: analysisRequest, revision, data }); })
-      .catch(e => { if (active) setAnalysis({ request: analysisRequest, revision, error: errorMessage(e) }); });
-    return () => { active = false; };
-  }, [token, orgId, revision, analysisRequest]);
-  return <>
-    {error && <div className="ws-alert" role="alert">{error}</div>}
-    <section className="panel ws-card"><h2>Monthly spending</h2>
-      {!analytics ? <p>Loading insights…</p> : !analytics.monthly.length ? <p className="ws-help">Record expenses to see spending by category.</p> :
-        analytics.monthly.map(m => <div className="ws-delay" key={m.month + m.category}>
-          <div><strong>{m.category}</strong><small>{m.month}</small></div><b>{currency(m.amount)}</b></div>)}
-      {!!analytics?.anomalies.length && <><h3>Unusual expenses to review</h3>
-        {analytics.anomalies.map(a => <p key={a.id}>{a.category} · {currency(a.amount)}</p>)}</>}
-    </section>
-    <section className="panel ws-card"><h2>Payment risk analysis</h2>
-      <p className="ws-help">Uses dated historical receipts. Estimates need sufficient history.</p>
-      <button className="ws-primary" disabled={busy} onClick={() => setAnalysisRequest(n => n + 1)}>{busy ? "Analyzing…" : "Run analysis"}</button>
-      {!busy && analysis?.error && <p role="alert">{analysis.error}</p>}
-      {risk?.status === "insufficient_data" && <p>{String(risk.reason)}</p>}
-      {risk?.status === "estimated" && <>
-        <p>Simulated shortage probability {((risk.liquidity as { shortfall_probability: number }).shortfall_probability * 100).toFixed(1)}%</p>
-        <p className="ws-help">{String(risk.limitations)}</p>
-      </>}
-    </section>
   </>;
 }

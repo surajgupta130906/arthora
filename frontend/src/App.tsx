@@ -1,3 +1,4 @@
+import Insights from "./components/Insights";
 import { expenseQuery } from "./lib/recordQuery";
 import { useSectionNavigation } from "./components/useSectionNavigation";
 import BudgetReview from "./components/BudgetReview";
@@ -84,11 +85,12 @@ export default function App() {
     () => localStorage.getItem("theme") !== "light"
   );
 
-  const { page, navigate, preset, renderSection, resetSections } = useSectionNavigation<Page>("Overview");
+  const { page, navigate, presets, renderSection, resetSections } = useSectionNavigation<Page>("Overview");
 
   const [workspace, setWorkspace] =
     useState<Workspace | null>(null);
 
+  const [demoRevision, setDemoRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -125,6 +127,7 @@ export default function App() {
         financeApi.forecast(),
       ]);
 
+      setDemoRevision(n => n + 1);
       setWorkspace({
         dashboard,
         transactions,
@@ -468,7 +471,7 @@ export default function App() {
                     </div>
                   </section>
 
-                  <RecordList kind="transactions" key={preset?.version} preset={preset?.query} records={workspace.transactions.map(t => ({
+                  <RecordList kind="transactions" key={presets.Transactions?.version} preset={presets.Transactions?.query} records={workspace.transactions.map(t => ({
                     ...t, account_name: workspace.dashboard.accounts.find(a => a.id === t.account_id)?.name ?? null,
                   }))}/>
                 </>
@@ -484,7 +487,7 @@ export default function App() {
                     </div>
                   </section>
 
-                  <RecordList kind="expected-payments" records={workspace.payments.map(p => ({ ...p }))}
+                  <RecordList kind="expected-payments" key={presets["Expected Payments"]?.version} preset={presets["Expected Payments"]?.query} records={workspace.payments.map(p => ({ ...p }))}
                     actions={payment => payment.status === "pending" && <button className="ws-link" disabled={simulating}
                       onClick={() => {
                         setDelays(current => ({ ...current, [Number(payment.id)]: 15 }));
@@ -678,10 +681,7 @@ export default function App() {
               {renderSection("Insights", <>
                 <section className="page-heading"><div><div className="eyebrow">FINANCIAL INTELLIGENCE</div>
                   <h1>Business insights</h1><p>Explore spending patterns and payment risk.</p></div></section>
-                <div className="analytics-grid"><section className="panel">
-                  <div className="panel-heading"><div><h2>Where your money goes</h2><p>Last 30 days</p></div></div>
-                  <ExpenseChart categories={workspace.dashboard.expense_categories} onView={category => navigate("Transactions", expenseQuery(category, workspace.dashboard))} dark={dark}/>
-                </section><IntelligencePanel payments={workspace.payments}/></div>
+                <Insights revision={demoRevision} dark={dark} onNavigate={(target, query) => navigate(demoPages[target], query)} />
               </>)}
               {renderSection("Profile", <>
                 <section className="page-heading"><div><div className="eyebrow">WORKSPACE SETTINGS</div>

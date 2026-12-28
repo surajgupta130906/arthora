@@ -6,6 +6,20 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Business insights
+
+Open **Insights** in the demo or your own workspace.
+
+- **Cash flow** compares the last 7, 30 or 90 days with the preceding period.
+  Choose a bar, spending category or unusual expense to inspect the transactions.
+  Expand any month to see its expense categories.
+- **Customers** shows unpaid amounts after partial receipts. Filter by due
+  date or choose a customer to review their payment records.
+- **Payment risk** estimates the chance of a cash shortage and shows how late
+  payments could affect your business. Select **Run analysis** in a private
+  workspace, or try a delay manually in **Decision Lab**. The demo uses
+  fictional payment history.
+
 ## Current balance corrections
 
 In **Cash accounts**, choose **Adjust balance** for an active account. Set

@@ -9,13 +9,13 @@ import type { FinancialRecord, RecordKind } from "../services/workspaceApi";
 const config = {
   accounts: { date: "Opening date", search: "Find an account", fields: ["account_type", "is_active"] },
   transactions: { date: "Transaction date", search: "Search notes, categories or accounts", fields: ["transaction_type", "category", "account_id"] },
-  "expected-payments": { date: "Due date", search: "Search customers or invoice notes", fields: ["status", "source_type"] },
+  "expected-payments": { date: "Due date", search: "Search customers or invoice notes", fields: ["status", "source_type", "source_name"] },
   budgets: { date: "Due date", search: "Search bills or categories", fields: ["status", "category", "priority", "is_recurring"] },
 };
 const labels: Record<string, string> = {
   status: "All statuses", transaction_type: "All movements", category: "All categories",
   account_type: "All types", is_active: "All statuses", account_id: "All accounts",
-  source_type: "All sources", priority: "All priorities", is_recurring: "All schedules",
+  source_type: "All sources", source_name: "All customers", priority: "All priorities", is_recurring: "All schedules",
 };
 const pageSize = 15;
 

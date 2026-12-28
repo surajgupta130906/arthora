@@ -54,6 +54,12 @@ def get_demo_org(db: Session) -> Organization:
     return organization
 
 
+@router.get("/insights")
+def insights(db: Session = Depends(get_db)):
+    from app.modules.intelligence.insights import business_insights
+    return business_insights(db, get_demo_org(db).id, business_today())
+
+
 @router.get("/budget-variance")
 def budget_variance(month: str | None = None, db: Session = Depends(get_db)):
     return monthly_variance(db, get_demo_org(db).id, month)

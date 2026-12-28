@@ -278,6 +278,12 @@ def summary(org_id: int, member: Membership = Depends(workspace_member), db: Ses
     return {"dashboard": get_dashboard(db, org_id), "forecast": run_forecast(db, org_id)}
 
 
+@router.get("/insights")
+def insights(org_id: int, member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):
+    from app.modules.intelligence.insights import business_insights
+    return business_insights(db, org_id, business_today())
+
+
 @router.get("/budget-variance")
 def budget_variance(org_id: int, month: str | None = None,
                     member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):

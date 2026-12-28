@@ -27,5 +27,6 @@ def spending_analytics(records: list[dict]) -> dict:
             score = 0.6745 * (value - median) / mad
             if score > 3.5:
                 flags.append({"id": int(row["id"]), "category": str(category),
+                              "date": row["date"].date(), "median": float(median),
                               "amount": float(value), "robust_z": float(score)})
     return {"monthly": monthly.to_dict("records"), "anomalies": flags}

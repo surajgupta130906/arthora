@@ -644,3 +644,73 @@ def test_balance_adjustment_requires_writable_account_in_own_workspace(workspace
         db.commit()
     assert client.post(path, headers=other, json=payload).status_code == 403
     assert client.get(base, headers=owner).json()[0]["balance"] == 100
+
+
+def test_insights_reconcile_exact_periods_and_unusual_expenses(payment_case):
+    from datetime import timedelta
+    from uuid import uuid4
+    from app.core.dates import business_today
+    call, bill, post = payment_case
+    today = business_today()
+    account = post()["account_id"]
+    path = f"accounts/{account}/adjustments"
+    call(path, {"mode": "set", "key": str(uuid4()), "expected_balance": 50000, "amount": 20000}, 201)
+    start = call("insights")
+    assert start["monthly"] == [] and start["periods"]["30"]["current"]["count"] == 0
+    data = {"transaction_type": "outflow", "account_id": account, "category": "Freight"}
+    for offset, value in [(0, 1000), (6, 105), (7, 100), (13, 110), (14, 95), (29, 90), (30, 80)]:
+        call("transactions", dict(data, transaction_date=str(today - timedelta(days=offset)), amount=value), 201)
+    call("transactions", dict(data, transaction_type="inflow", transaction_date=str(today), amount=2700), 201)
+    report = call("insights")
+    seven = report["periods"]["7"]
+    assert seven["current"] == {"inflow": 2700, "outflow": 1105, "count": 3}
+    assert seven["previous"] == {"inflow": 0, "outflow": 210, "count": 2}
+    assert seven["buckets"][0]["outflow"] == 105
+    assert seven["buckets"][-1]["inflow"] == 2700
+    assert report["periods"]["30"]["current"]["outflow"] == call("dashboard")["total_outflow"] == 1500
+    assert report["periods"]["30"]["previous"]["outflow"] == 80
+    assert sum(m["outflow"] for m in report["monthly"]) == 1580
+    assert report["unusual"][0]["median"] == 100 and report["unusual"][0]["date"] == str(today)
+    for window in report["periods"].values():
+        for field in ("count", "inflow", "outflow"):
+            assert sum(row[field] for row in window["buckets"]) == window["current"][field]
+    paid = call("budgets", dict(bill, status="paid", posting=post()), 201)
+    assert call("insights")["periods"]["7"]["current"]["outflow"] == 11105
+    call(f"budgets/{paid['id']}/void", {"confirmed_amount":10000})
+    assert call("insights") == report
+
+
+def test_insights_show_outstanding_receipts_and_payment_history(payment_case):
+    from datetime import timedelta
+    from app.core.dates import business_today
+    call, _, post = payment_case
+    def day(offset):
+        return str(business_today() + timedelta(days=offset))
+    invoice = {"source_name":"Patna Stores", "source_type":"invoice", "amount":10000, "issued_date":day(-15),
+               "due_date":day(-3), "expected_date":day(2)}
+    overdue = call("expected-payments", invoice, 201)
+    call("expected-payments", dict(invoice, due_date=day(7), expected_date=day(7)), 201)
+    call("expected-payments", dict(invoice, status="cancelled"), 201)
+    call(f"expected-payments/{overdue['id']}", dict(invoice, received_date=day(0), status="received", posting=post(3500)), method="PUT")
+    rec = call("insights")["receipts"]
+    assert rec["overdue"] == 6500 and rec["outstanding"] == 16500 and rec["due_soon"] == 10000
+    assert rec["pending"][0]["days_until_due"] == -3 and not rec["history"]
+    call(f"expected-payments/{overdue['id']}", dict(invoice, received_date=day(0), status="received", posting=post(6500,3500)), method="PUT")
+    rec = call("insights")["receipts"]
+    assert rec["history"] == [{"name":"Patna Stores","paid":1,"late":1,"late_days":3}]
+    assert rec["overdue"] == 0 and rec["dated_count"] == 1
+
+
+def test_insights_are_private_and_demo_is_scoped(workspace_client):
+    from app.modules.demo.service import seed_demo
+    client, factory = workspace_client
+    with factory() as db:
+        seed_demo(db)
+        db.commit()
+    owner, org, _ = register(client, "insights@example.com", "Reports")
+    other, _, _ = register(client, "other@example.com", "Other")
+    path = f"/api/v1/workspaces/{org}/insights"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=other).status_code == 404
+    assert client.get(path, headers=owner).json()["receipts"]["pending"] == []
+    assert len(client.get("/api/v1/demo/insights").json()["receipts"]["pending"]) == 3

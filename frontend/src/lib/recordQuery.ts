@@ -60,3 +60,7 @@ export function expenseQuery(category: string, period: {period_start: string; pe
   return { ...initialQuery("transactions"), from: period.period_start, until: period.period_end,
     filters: { transaction_type: "outflow", category } };
 }
+
+export function customerQuery(name: string, status: "pending" | "received"): Query {
+  return { ...initialQuery("expected-payments"), sort: "oldest", filters: { status, source_name: name } };
+}

@@ -5,6 +5,23 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Business insights checkpoint
+
+Branch `feature/actionable-insights` follows `0979f30`. The migration head
+stays at `f63d128bd7a0`. Both views use a read-only insights endpoint with
+the same business date, scoped to the selected workspace or fictional demo.
+
+- The comparison period ends the day before the selected range starts.
+  Each range includes today. Expense flags use the historical median and
+  median absolute deviation for the same category. Adjustments and voided
+  postings stay out of cash flow.
+- Receivables use the remaining balance. Customer history groups fully
+  received payments by exact source name. Overdue status follows the due
+  date even if a later receipt is expected.
+- The risk view uses the existing on-demand model and simulation. Estimates
+  refresh after record changes. Demo calculations use synthetic history.
+  Transaction and customer links preserve each other’s filters.
+
 ## Current balance checkpoint
 
 Branch `feature/current-balance-adjustments` follows `cf90959`. Alembic

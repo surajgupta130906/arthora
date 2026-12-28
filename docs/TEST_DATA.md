@@ -118,7 +118,7 @@ after running either simulation.
 | Spending graph | Verify all category totals, INR formatting, legend selection, light/dark readability. |
 | Forecast and simulation | Compare against the baseline and scenario tables. Check that graphs and timelines update after changes. |
 | Analytics | Monthly spending is populated. The exceptional 10,000 transport transaction must appear among anomaly flags. |
-| Payment-delay ML | In Insights select Run analysis. Full history should return estimated risk with probability in [0, 1]. Minimal history should return insufficient data. The API results file also contains the evaluation metrics and per-payment predictions. |
+| Payment-delay ML | In Insights → Payment risk select Run analysis. Full history should return estimated risk with probability in [0, 1]. Minimal history should return insufficient data. The API results file also contains the evaluation metrics and per-payment predictions. |
 | UI | Switch dark/light themes, use all navigation links, check profile, return to home and demo, and resize to phone width. Check chart labels, clipping and scrolling. |
 
 The reference CSVs for accounts, payments and budgets are for inspection/manual
@@ -241,7 +241,7 @@ Run these checks in one browser tab with a fresh QA workspace.
 3. In Overview, select Utilities and choose **View transactions**. Expect a
    fresh Utilities filter for the chart period and the same unfinished form.
    Navigate normally and return. The filter should stay in place.
-4. Run the payment risk analysis under Insights. Switch sections and return.
+4. Run the analysis under Insights → Payment risk. Switch sections and return.
    The result should still be visible without another analysis request.
 5. Increase planned Staff wages to ₹85,000 and save. Return to Decision Lab.
    Expect an updated comparison with the same 15-day delay and chart range.
@@ -321,3 +321,19 @@ Check the following after saving.
 - Keep the adjustment form open in one tab and post a change for the same account
   in another. The original form must require a fresh review of the balance.
 - Record a regular expense. It reduces the new balance and appears in spending.
+
+## Insights walkthrough with a fresh QA workspace
+
+1. Under **Cash flow**, check the 30-day totals of ₹1,30,000 received,
+   ₹1,15,000 spent and ₹15,000 net. Review the ₹10,000 Transport expense
+   against the ₹1,450 median. Check that the link filters by day and category.
+2. Try 7 and 90 days. Select a pair of bars and open the expenses for just
+   those dates. Expand a month to inspect a category across that month.
+3. Under **Customers**, check ₹2,80,000 outstanding and ₹1,00,000 due soon.
+   Open Ganga Retail and verify the pending customer filter. Return to
+   Transactions and verify the previous transaction filters are unchanged.
+4. Under **Payment risk**, run analysis and review the simulated shortage
+   and customer estimates. In a minimal workspace check the history message.
+5. Partially receive an invoice and check that the unpaid amount falls by
+   the receipt amount. Check that it only joins payment history after full
+   settlement. Void a paid bill and confirm its spending disappears.

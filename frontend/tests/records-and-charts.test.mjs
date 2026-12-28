@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectRecords, initialQuery, expenseQuery } from "../src/lib/recordQuery.ts";
+import { selectRecords, initialQuery, expenseQuery, customerQuery } from "../src/lib/recordQuery.ts";
 import { forecastWindow } from "../src/lib/forecastWindow.ts";
 
 const rows = [
@@ -47,4 +47,16 @@ test("window includes boundary dates, uses last daily balance and aligns scenari
   assert.deepEqual(data.original, [100,10,10]);
   assert.deepEqual(forecastWindow("2026-12-25", 30, plan).values, [100,50,-10,-10]);
   assert.deepEqual(forecastWindow("2026-12-25", 0, {opening_balance:0,timeline:[]}).values, [0]);
+});
+
+test("Insights opens exact customer names and keeps outstanding and received invoices separate", () => {
+  const invoices = [
+    {id: 1, source_name: "Ganga Retail", status: "pending", due_date: "2026-12-20"},
+    {id: 2, source_name: "Ganga Retail", status: "received", due_date: "2026-12-22"},
+    {id: 3, source_name: "Ganga Retail East", status: "pending", due_date: "2026-12-21"},
+    {id: 4, source_name: "Ganga Retail", status: "pending", due_date: "2026-12-19"},
+  ];
+  const ids = status => selectRecords(invoices, "expected-payments", customerQuery("Ganga Retail", status)).map(r => r.id);
+  assert.deepEqual(ids("pending"), [4, 1]);
+  assert.deepEqual(ids("received"), [2]);
 });
