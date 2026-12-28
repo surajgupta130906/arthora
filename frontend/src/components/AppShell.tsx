@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { Activity, ArrowLeftRight, Landmark, Menu, Moon, RefreshCw, ShieldCheck, Sun, X, type LucideIcon } from "lucide-react";
 
 export interface ShellLink<T extends string> {
@@ -60,3 +60,11 @@ export function AppShell<T extends string>({ links, active, onNavigate, workspac
     </main>
   </div>;
 }
+
+// Keep the actual form controls and chart instances. While hidden, defer new
+// props (including ledger revisions) until the section becomes visible again.
+export const WorkspaceSection = memo(function WorkspaceSection({ active, children }: {
+  active: boolean; children: ReactNode;
+}) {
+  return <div hidden={!active} style={{ display: active ? "contents" : "none" }}>{children}</div>;
+}, (previous, next) => !previous.active && !next.active);

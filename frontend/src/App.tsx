@@ -1,4 +1,5 @@
-import { expenseQuery, type Query } from "./lib/recordQuery";
+import { expenseQuery } from "./lib/recordQuery";
+import { useSectionNavigation } from "./components/useSectionNavigation";
 import RecordList from "./components/RecordList";
 import { useEffect, useState } from "react";
 
@@ -81,8 +82,7 @@ export default function App() {
     () => localStorage.getItem("theme") !== "light"
   );
 
-  const [preset, setPreset] = useState<Query>();
-  const [page, setPage] = useState<Page>("Overview");
+  const { page, navigate, preset, renderSection, resetSections } = useSectionNavigation<Page>("Overview");
 
   const [workspace, setWorkspace] =
     useState<Workspace | null>(null);
@@ -187,12 +187,6 @@ export default function App() {
     setSimulating(false);
   }
  }
-  function navigate(nextPage: Page, filter?: Query) {
-    setPreset(filter);
-    window.scrollTo(0, 0);
-    setPage(nextPage);
-  }
-
   function toggleTheme() {
     setDark((current) => !current);
   }
@@ -312,7 +306,7 @@ export default function App() {
       <AppShell links={navigation}
         active={page} onNavigate={navigate} workspaceName="Sharma Enterprises"
         workspaceDetail="Demo workspace" demo dark={dark} onToggleTheme={toggleTheme}
-        onHome={() => setEntered(false)} onProfile={() => navigate("Profile")} profileName="Demo profile"
+        onHome={() => { resetSections(); setEntered(false); }} onProfile={() => navigate("Profile")} profileName="Demo profile"
         onRefresh={loadWorkspace} refreshing={loading || simulating}>
           {loading ? (
             <div className="state-panel">
@@ -335,7 +329,7 @@ export default function App() {
           ) : workspace && (
             <div className="page-content">
 
-              {page === "Overview" && (
+              {renderSection("Overview",
                 <>
                   <section className="page-heading">
                     <div>
@@ -461,7 +455,7 @@ export default function App() {
                 </>
               )}
 
-              {page === "Transactions" && (
+              {renderSection("Transactions",
                 <>
                   <section className="page-heading">
                     <div>
@@ -471,13 +465,13 @@ export default function App() {
                     </div>
                   </section>
 
-                  <RecordList kind="transactions" preset={preset} records={workspace.transactions.map(t => ({
+                  <RecordList kind="transactions" key={preset?.version} preset={preset?.query} records={workspace.transactions.map(t => ({
                     ...t, account_name: workspace.dashboard.accounts.find(a => a.id === t.account_id)?.name ?? null,
                   }))}/>
                 </>
               )}
 
-              {page === "Expected Payments" && (
+              {renderSection("Expected Payments",
                 <>
                   <section className="page-heading">
                     <div>
@@ -498,7 +492,7 @@ export default function App() {
                 </>
               )}
 
-              {page === "Budgets" && (
+              {renderSection("Budgets",
                 <>
                   <section className="page-heading">
                     <div>
@@ -525,7 +519,7 @@ export default function App() {
                 </>
               )}
 
-              {page === "Forecast" && (
+              {renderSection("Forecast",
                 <>
                   <section className="page-heading">
                     <div>
@@ -599,7 +593,7 @@ export default function App() {
                 </>
               )}
 
-              {page === "Decision Lab" && (
+              {renderSection("Decision Lab",
                 <>
                   <section className="page-heading">
                     <div>
@@ -671,29 +665,29 @@ export default function App() {
                 </>
               )}
 
-              {page === "Cash accounts" && <>
+              {renderSection("Cash accounts", <>
                 <section className="page-heading"><div><div className="eyebrow">CASH MANAGEMENT</div>
                   <h1>Cash accounts</h1><p>Balances in your fictional business accounts.</p></div></section>
                 <RecordList kind="accounts" records={workspace.dashboard.accounts.map(a => ({ ...a, account_type: a.type }))}/>
-              </>}
-              {page === "Insights" && <>
+              </>)}
+              {renderSection("Insights", <>
                 <section className="page-heading"><div><div className="eyebrow">FINANCIAL INTELLIGENCE</div>
                   <h1>Business insights</h1><p>Explore spending patterns and payment risk.</p></div></section>
                 <div className="analytics-grid"><section className="panel">
                   <div className="panel-heading"><div><h2>Where your money goes</h2><p>Last 30 days</p></div></div>
                   <ExpenseChart categories={workspace.dashboard.expense_categories} onView={category => navigate("Transactions", expenseQuery(category, workspace.dashboard))} dark={dark}/>
                 </section><IntelligencePanel payments={workspace.payments}/></div>
-              </>}
-              {page === "Profile" && <>
+              </>)}
+              {renderSection("Profile", <>
                 <section className="page-heading"><div><div className="eyebrow">WORKSPACE SETTINGS</div>
                   <h1>Demo profile</h1><p>This workspace uses fictional business data.</p></div></section>
                 <section className="panel ws-card"><h2>Sharma Enterprises</h2>
                   <p className="muted">Explore a personal business workspace to manage your own records.</p>
-                  <button className="primary-button" onClick={() => { setEntered(false); setWorkspaceMode(true); }}>
+                  <button className="primary-button" onClick={() => { resetSections(); setEntered(false); setWorkspaceMode(true); }}>
                     Open business workspace <ArrowRight size={16}/>
                   </button>
                 </section>
-              </>}
+              </>)}
 
               <footer className="dashboard-footer">
                 ARTHORA · Financial Intelligence · Demo v0.1.0

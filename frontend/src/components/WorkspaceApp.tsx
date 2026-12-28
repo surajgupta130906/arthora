@@ -1,4 +1,5 @@
 import { expenseQuery, type Query } from "../lib/recordQuery";
+import { useSectionNavigation } from "./useSectionNavigation";
 import RecordList from "./RecordList";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import axios from "axios";
@@ -36,7 +37,6 @@ function errorMessage(error: unknown) {
   return "The request could not be completed. Please try again.";
 }
 function label(page: Page) { return navigation.find(n => n.id === page)?.label ?? page; }
-function isKind(page: Page): page is RecordKind { return kinds.includes(page as RecordKind); }
 
 export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   onBack: () => void; dark: boolean; onToggleTheme: () => void;
@@ -45,8 +45,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   const [identity, setIdentity] = useState<WorkspaceIdentity | null>(null);
   const [register, setRegister] = useState(false);
   const [orgId, setOrgId] = useState<number | null>(null);
-  const [preset, setPreset] = useState<Query>();
-  const [page, setPage] = useState<Page>("Overview");
+  const { page, navigate, preset, renderSection, resetSections } = useSectionNavigation<Page>("Overview");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -93,16 +92,9 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
     catch { setError("Local session cleared. Server sign-out could not be confirmed."); }
     finally {
       sessionStorage.removeItem("arthora-session"); setToken(""); setIdentity(null);
-      setOrgId(null); setPreset(undefined); setPage("Overview");
+      setOrgId(null); resetSections();
     }
   }
-  function navigate(next: Page, filter?: Query) {
-    setPreset(filter);
-    setPage(next);
-    setError("");
-    window.scrollTo(0, 0);
-  }
-
   if (!identity || !orgId) return <main className="ws-auth">
     <section className="ws-auth-card">
       <div className="ws-mark"><Activity size={22}/> ARTHORA</div>
@@ -133,26 +125,27 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
     active={page} onNavigate={navigate} workspaceName={org?.name ?? "Business"}
     workspaceDetail={org?.role ?? "Business workspace"} dark={dark} onToggleTheme={onToggleTheme}
     onHome={onBack} onProfile={() => navigate("Profile")} profileName={identity.full_name}>
-      <div className="page-content">
+      <div className="page-content" key={orgId}>
         <section className="page-heading"><div>
           <div className="eyebrow">{page === "Overview" ? "FINANCIAL OVERVIEW" : "BUSINESS WORKSPACE"}</div>
           <h1>{page === "Overview" ? "See beyond today." : label(page)}</h1>
           {page === "Overview" && <p>Your business financial position, at a glance.</p>}
         </div></section>
         {error && <div className="ws-alert" role="alert">{error}</div>}
-        {isKind(page) && <Records preset={preset} key={`${orgId}-${page}`} token={token} orgId={orgId} kind={page}
-          revision={revision} onChange={refreshWorkspace} onNavigate={navigate} />}
-        {page === "Overview" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />}
-        {page === "Forecast" && <Summary key={orgId} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} forecast />}
-        {page === "Decision Lab" && <Decision key={`${orgId}-${revision}`} token={token} orgId={orgId} onNavigate={navigate} dark={dark} />}
-        {page === "Insights" && <Insights key={`${orgId}-${revision}`} token={token} orgId={orgId} />}
-        {page === "Profile" && <section className="panel ws-card ws-form">
+        {kinds.map(kind => renderSection(kind,
+          <Records preset={kind === "transactions" ? preset : undefined} token={token} orgId={orgId} kind={kind}
+            revision={revision} onChange={refreshWorkspace} onNavigate={navigate} />))}
+        {renderSection("Overview", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
+        {renderSection("Forecast", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} forecast />)}
+        {renderSection("Decision Lab", <Decision token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
+        {renderSection("Insights", <Insights token={token} orgId={orgId} revision={revision} />)}
+        {renderSection("Profile", <section className="panel ws-card ws-form">
           <h2>Account details</h2><p>{identity.full_name}</p><p>{identity.email}</p>
-          <label>Business workspace<select value={orgId} onChange={e => setOrgId(Number(e.target.value))}>
+          <label>Business workspace<select value={orgId} onChange={e => { resetSections(); setOrgId(Number(e.target.value)); }}>
             {identity.workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select></label>
           <button className="ws-secondary" onClick={logout}><LogOut size={16}/> Sign out</button>
-        </section>}
+        </section>)}
       </div>
   </AppShell>;
 }
@@ -170,7 +163,7 @@ function Balances({ accounts }: { accounts: { id: number; name: string; balance:
 type Account = FinancialRecord & { id: number; name: string; balance: number | string };
 
 function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }: {
-  preset?: Query; token: string; orgId: number; kind: RecordKind; revision: number;
+  preset?: { query: Query; version: number }; token: string; orgId: number; kind: RecordKind; revision: number;
   onChange: () => void; onNavigate: (page: Page) => void;
 }) {
   const [records, setRecords] = useState<FinancialRecord[]>([]);
@@ -282,6 +275,7 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
       "This corrects the books only. It does not issue a bank refund. The original entries will remain on file. This cannot be undone.",
     ].filter(Boolean).join("\n\n");
     if (!window.confirm(message)) return;
+    window.scrollTo(0, 0);
     setBusy(true); setError(""); setNotice("");
     try {
       await workspaceClient(token).post(`/workspaces/${orgId}/budgets/${record.id}/void`, {
@@ -291,7 +285,7 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
       setNotice(`Bill voided. ${amount} in linked expenses reversed.`);
       onChange();
     } catch (err) { setError(errorMessage(err)); }
-    finally { setBusy(false); window.scrollTo(0, 0); }
+    finally { setBusy(false); }
   }
   async function importCsv(file: File) {
     if (file.size > 1_000_000) { setError("CSV must be under 1 MB."); return; }
@@ -405,7 +399,7 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
       </form>
     </section>}
     {loading ? <p>Loading…</p> : !records.length ? <p className="ws-help">No records yet. Add your first {title} above.</p> :
-      <RecordList preset={preset} kind={kind} records={kind === "transactions" ? records.map(r => ({
+      <RecordList key={preset?.version} preset={preset?.query} kind={kind} records={kind === "transactions" ? records.map(r => ({
         ...r, account_name: accounts.find(a => a.id === r.account_id)?.name ?? null,
       })) : records} actions={r => {
         if (r.payment_id || r.budget_id) return <span className="ws-help">Linked transaction</span>;
@@ -491,51 +485,86 @@ function Summary({ token, orgId, revision, onNavigate, dark, forecast = false }:
   </>;
 }
 
-function Decision({ token, orgId, onNavigate, dark }: {
-  token: string; orgId: number; onNavigate: (page: Page) => void; dark: boolean;
+function Decision({ token, orgId, revision, onNavigate, dark }: {
+  token: string; orgId: number; revision: number; onNavigate: (page: Page) => void; dark: boolean;
 }) {
   const [payments, setPayments] = useState<FinancialRecord[]>([]);
+  const [loadedRevision, setLoadedRevision] = useState(-1);
+  const [retry, setRetry] = useState(0);
   const [delays, setDelays] = useState<Record<number, number>>({});
-  const [result, setResult] = useState<MultipleDelayScenario | null>(null);
+  const [requested, setRequested] = useState<PaymentDelay[] | null>(null);
+  const [comparison, setComparison] = useState<{ result: MultipleDelayScenario; revision: number } | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const busy = Boolean(requested?.length && comparison?.revision !== revision);
+  const loading = loadedRevision !== revision;
+  const result = comparison?.result;
+
   useEffect(() => {
     let active = true;
     workspaceClient(token).get<FinancialRecord[]>(`/workspaces/${orgId}/expected-payments`).then(({ data }) => {
-      if (active) setPayments(data.filter(p => p.status === "pending"));
+      if (!active) return;
+      const pending = data.filter(p => p.status === "pending");
+      const ids = new Set(pending.map(p => Number(p.id)));
+      setPayments(pending);
+      setDelays(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => ids.has(Number(id)))));
+      setRequested(previous => previous?.filter(d => ids.has(d.payment_id)) ?? null);
+      setLoadedRevision(revision);
+      setError("");
     }).catch(e => { if (active) setError(errorMessage(e)); });
     return () => { active = false; };
-  }, [token, orgId]);
-  async function simulate() {
-    const selected: PaymentDelay[] = Object.entries(delays).filter(([, days]) => days > 0)
+  }, [token, orgId, revision, retry]);
+
+  // Recalculate only a previously submitted scenario after ledger changes.
+  // Editing or resetting its inputs cancels any outstanding response.
+  useEffect(() => {
+    if (loading || !requested?.length) return;
+    let active = true;
+    workspaceClient(token).post<MultipleDelayScenario>(
+      `/workspaces/${orgId}/simulate-delays`, { delays: requested }
+    ).then(({ data }) => {
+      if (active) setComparison({ result: data, revision });
+    }).catch(e => {
+      if (active) { setComparison(null); setRequested(null); setError(errorMessage(e)); }
+    });
+    return () => { active = false; };
+  }, [token, orgId, revision, requested, loading]);
+
+  function changeDelays(next: Record<number, number>) {
+    setDelays(next); setRequested(null); setComparison(null);
+    if (!loading) setError("");
+  }
+
+  function simulate() {
+    const selected = Object.entries(delays).filter(([, days]) => days > 0)
       .map(([id, days]) => ({ payment_id: Number(id), delay_days: days }));
     if (!selected.length) { setError("Select at least one payment and enter a delay."); return; }
-    setBusy(true); setError(""); setResult(null);
-    try {
-      const { data } = await workspaceClient(token).post<MultipleDelayScenario>(
-        `/workspaces/${orgId}/simulate-delays`, { delays: selected });
-      setResult(data);
-    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+    setComparison(null); setError(""); setRequested(selected);
   }
   return <>
     <p className="ws-intro">Explore what happens if customers pay late. Your actual records stay unchanged.</p>
     <section className="panel ws-card"><h2>1. Choose payment delays</h2>
-      {!payments.length ? <p className="ws-help">Add a pending customer payment first. <button className="ws-link" onClick={() => onNavigate("expected-payments")}>Open customer payments</button></p> :
+      {loading && (error
+        ? <button className="ws-link" onClick={() => { setError(""); setRetry(n => n + 1); }}>Retry loading payments</button>
+        : <p className="ws-help">Updating payments…</p>)}
+      {!payments.length && !loading ? <p className="ws-help">Add a pending customer payment first. <button className="ws-link" onClick={() => onNavigate("expected-payments")}>Open customer payments</button></p> :
         payments.map(p => <div className="ws-delay" key={String(p.id)}>
           <div><strong>{String(p.source_name)}</strong><small>{currency(String(p.remaining_amount ?? p.amount))} · Due {formatDate(String(p.due_date))}</small>
             <div className="ws-actions">{[0, 7, 15, 30].map(days => <button key={days}
               className={delays[Number(p.id)] === days ? "ws-chip selected" : "ws-chip"}
-              onClick={() => { setDelays(d => ({ ...d, [Number(p.id)]: days })); setResult(null); }}>
+              onClick={() => changeDelays({ ...delays, [Number(p.id)]: days })}>
               {days === 0 ? "On time" : `+${days} days`}</button>)}</div></div>
           <label>Delay (days)<input type="number" min={0} max={90} step={1} value={delays[Number(p.id)] ?? 0}
-            onChange={e => { setDelays(d => ({ ...d, [Number(p.id)]: Math.max(0, Math.min(90, Math.trunc(Number(e.target.value)) || 0)) })); setResult(null); }}/></label>
+            onChange={e => changeDelays({ ...delays, [Number(p.id)]: Math.max(0, Math.min(90, Math.trunc(Number(e.target.value)) || 0)) })}/></label>
         </div>)}
+      {requested?.length === 0 && <p role="status">The selected payments are no longer pending. Choose another payment.</p>}
       {error && <div className="ws-alert" role="alert">{error}</div>}
-      <div className="ws-actions"><button className="ws-primary" disabled={busy || !payments.length} onClick={simulate}>
-        <FlaskConical size={16}/> {busy ? "Calculating…" : "Compare cash impact"}</button>
-        <button className="ws-secondary" onClick={() => { setDelays({}); setResult(null); setError(""); }}>Reset</button></div>
+      <div className="ws-actions"><button className="ws-primary" disabled={loading || busy || !payments.length} onClick={simulate}>
+        <FlaskConical size={16}/> {busy && !loading ? "Calculating…" : "Compare cash impact"}</button>
+        <button className="ws-secondary" onClick={() => changeDelays({})}>Reset</button></div>
     </section>
-    {result && <section className="panel ws-card ws-decision-result"><h2>2. Review the impact</h2>
+    {!!requested?.length && result && <section className="panel ws-card ws-decision-result"
+      style={{ visibility: comparison.revision === revision ? "visible" : "hidden" }}>
+      <h2>2. Review the impact</h2>
       <CashFlowChart forecast={result.scenario} baseline={result.baseline} dark={dark}/>
       <div className={`ws-risk ${result.has_shortage ? "ws-risk-warning" : ""}`}>
         <div><strong>{result.has_shortage ? "Your cash may fall short" : "Your scheduled cash covers the bills"}</strong>
@@ -557,23 +586,32 @@ function Decision({ token, orgId, onNavigate, dark }: {
   </>;
 }
 
-function Insights({ token, orgId }: { token: string; orgId: number }) {
+function Insights({ token, orgId, revision }: { token: string; orgId: number; revision: number }) {
   const [analytics, setAnalytics] = useState<{ monthly: { month: string; category: string; amount: number }[];
     anomalies: { id: number; category: string; amount: number }[] } | null>(null);
-  const [risk, setRisk] = useState<Record<string, unknown> | null>(null);
+  const [analysisRequest, setAnalysisRequest] = useState(0);
+  const [analysis, setAnalysis] = useState<{
+    request: number; revision: number; data?: Record<string, unknown>; error?: string;
+  }>();
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const busy = analysisRequest > 0 && (analysis?.request !== analysisRequest || analysis.revision !== revision);
+  const risk = busy ? undefined : analysis?.data;
+
   useEffect(() => {
     let active = true;
-    workspaceClient(token).get(`/workspaces/${orgId}/analytics`).then(({ data }) => { if (active) setAnalytics(data); })
-      .catch(e => { if (active) setError(errorMessage(e)); });
+    workspaceClient(token).get(`/workspaces/${orgId}/analytics`)
+      .then(({ data }) => { if (active) { setAnalytics(data); setError(""); } })
+      .catch(e => { if (active) { setAnalytics(null); setError(errorMessage(e)); } });
     return () => { active = false; };
-  }, [token, orgId]);
-  async function analyze() {
-    setBusy(true); setError(""); setRisk(null);
-    try { const { data } = await workspaceClient(token).get(`/workspaces/${orgId}/risk-intelligence`); setRisk(data); }
-    catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
-  }
+  }, [token, orgId, revision]);
+  useEffect(() => {
+    if (!analysisRequest) return;
+    let active = true;
+    workspaceClient(token).get(`/workspaces/${orgId}/risk-intelligence`)
+      .then(({ data }) => { if (active) setAnalysis({ request: analysisRequest, revision, data }); })
+      .catch(e => { if (active) setAnalysis({ request: analysisRequest, revision, error: errorMessage(e) }); });
+    return () => { active = false; };
+  }, [token, orgId, revision, analysisRequest]);
   return <>
     {error && <div className="ws-alert" role="alert">{error}</div>}
     <section className="panel ws-card"><h2>Monthly spending</h2>
@@ -585,7 +623,8 @@ function Insights({ token, orgId }: { token: string; orgId: number }) {
     </section>
     <section className="panel ws-card"><h2>Payment risk analysis</h2>
       <p className="ws-help">Uses dated historical receipts. Estimates need sufficient history.</p>
-      <button className="ws-primary" disabled={busy} onClick={analyze}>{busy ? "Analyzing…" : "Run analysis"}</button>
+      <button className="ws-primary" disabled={busy} onClick={() => setAnalysisRequest(n => n + 1)}>{busy ? "Analyzing…" : "Run analysis"}</button>
+      {!busy && analysis?.error && <p role="alert">{analysis.error}</p>}
       {risk?.status === "insufficient_data" && <p>{String(risk.reason)}</p>}
       {risk?.status === "estimated" && <>
         <p>Simulated shortage probability {((risk.liquidity as { shortfall_probability: number }).shortfall_probability * 100).toFixed(1)}%</p>

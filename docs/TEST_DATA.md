@@ -225,3 +225,32 @@ The Cash counter opening balance stays at ₹5,000 throughout. After the first
 expense, the Overview chart should show ₹6,500 for Utilities. After deletion
 it should show ₹5,000 again. Move the Staff wages due date to another future
 day and check that the forecast timeline moves the outflow to that day.
+
+### Switch sections without losing work
+
+Run these checks in one browser tab with a fresh QA workspace.
+
+1. In Decision Lab, choose **+15 days** for Ganga Retail. Compare cash impact,
+   choose **30D** and scroll to the result. Open Cash forecast and select **60D**.
+   Return to Decision Lab. Expect the same delay, result, chart range and scroll
+   position without another simulation request. Cash forecast should retain **60D**.
+2. In Transactions, expand Filters, sort by Oldest first and open page 2.
+   Start a new transaction, enter an amount and leave it unsaved. Visit Profile
+   and return. The draft, expanded filters, sort order and page should remain.
+   Repeat with drafts in Cash accounts, Customer payments and Budgets & bills.
+3. In Overview, select Utilities and choose **View transactions**. Expect a
+   fresh Utilities filter for the chart period and the same unfinished form.
+   Navigate normally and return. The filter should stay in place.
+4. Run the payment risk analysis under Insights. Switch sections and return.
+   The result should still be visible without another analysis request.
+5. Increase planned Staff wages to ₹85,000 and save. Return to Decision Lab.
+   Expect an updated comparison with the same 15-day delay and chart range.
+   Record the full Ganga Retail receipt. Returning to Decision Lab should now
+   explain that the selected payment is no longer pending.
+6. Repeat the navigation checks with the mobile menu. Sign out and back in.
+   The earlier draft and filters should be gone. Demo sections should also
+   retain their own independent searches and chart ranges while navigating.
+
+Section state lives in memory. Reloading the page, leaving the workspace for
+home, changing business or signing out clears unsaved work. Use **Save** to
+keep a record beyond the current visit.
