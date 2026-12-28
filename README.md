@@ -6,6 +6,29 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Iteration 4.5 · Planning and corrections
+
+On `feature/iteration-4-5` stop the API, back up the local database and
+verify the migration target is `arthora_dev` on `127.0.0.1`. Use the
+[Windows migration steps](docs/PROJECT_STATE.md#iteration-3-checkpoint)
+from the backend virtual environment. The current head is `b5a15e04d701`.
+The migration adds schedule and activity tables, series identifiers and a
+transaction reversal flag. Existing postings, users and amounts are preserved.
+
+- **Decision Lab** lets you lock bill dates and compare combined actions
+  against single changes. Review a plan and save an approval with a note.
+  Approval records the decision. Actual collection and payment remain manual.
+- **Transactions** includes **Activity history**, **Reverse instalment**
+  and **Match record** for historical payments.
+- **Budgets & bills** includes monthly schedule editing, optional automatic
+  extension, report filters and separate filtered and full CSV downloads.
+- **Cash forecast** shows totals for the selected range. Open alerts above
+  any workspace section for overdue items, overspending and cash shortages.
+  Where supported you can enable browser notifications while the app is open.
+
+Try the [Iteration 4.5 walkthrough](docs/TEST_DATA.md#iteration-45).
+The public demo supports the read-only comparisons and reports.
+
 ## Business insights
 
 Open **Insights** in the demo or your own workspace.
@@ -43,7 +66,7 @@ shared across the business. Income suggestions are separate.
 This branch adds one table after Iteration 4. Stop the API, confirm your
 migration settings target the local database, then run
 `python -m alembic upgrade head` from `backend` before restarting the servers.
-The expected revision is `f63d128bd7a0`.
+The revision on the custom-categories branch was `f63d128bd7a0`.
 
 ## Iteration 4 · Budget review and payment decisions
 

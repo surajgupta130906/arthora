@@ -18,12 +18,16 @@ from app.modules.workspace.settlements import Posting, apply_record
 from app.modules.auth.dependencies import workspace_member, writable_workspace
 from app.modules.organizations.models import Membership
 from app.modules.finance.models import ADJUSTMENT_PREFIX, FinancialAccount, Transaction, ExpectedPayment
-from app.modules.budgets.models import BudgetItem
+from app.modules.budgets.models import BudgetItem, BillSeries
+from . import operations, series
+from .history import snapshot, log
 from app.modules.finance.service import account_positions, active_transactions, get_account_balances, locked_balance
 from app.modules.forecasting.schemas import MultipleDelayScenarioRequest
 
 router = APIRouter(prefix="/api/v1/workspaces/{org_id}", tags=["Workspace records"])
 router.include_router(categories_router)
+router.include_router(operations.router)
+router.include_router(series.router)
 
 
 class Record(BaseModel):
@@ -126,11 +130,23 @@ def install_records(path: str, model, schema):
             if payload.transaction_date < account.opening_date:
                 raise HTTPException(422, "Transaction predates account opening")
 
-    def save(db, record, payload, creating):
+    def save(db, record, payload, creating, member):
+        before = None if creating else snapshot(record)
         try:
             with db.no_autoflush:
                 validate(db, record.organization_id, payload)
                 apply_record(db, record, payload, creating)
+            if model is BudgetItem and not creating and record.series_id and not payload.posting:
+                series_row = db.scalar(select(BillSeries).where(BillSeries.id == record.series_id,
+                    BillSeries.organization_id == record.organization_id).with_for_update())
+                series_row.version += 1
+            db.flush()
+            detail = {"before": before, "after": snapshot(record)}
+            if getattr(payload, "posting", None):
+                entry = db.scalar(select(Transaction).where(Transaction.organization_id == record.organization_id,
+                    Transaction.posting_key == str(payload.posting.key)))
+                detail["transaction"] = snapshot(entry)
+            log(db, member, ("Created " if creating else "Updated ") + path, detail)
             db.commit()
         except IntegrityError:
             db.rollback()
@@ -151,18 +167,24 @@ def install_records(path: str, model, schema):
         query = (active_transactions(org_id, include_adjustments=True) if model is Transaction else
                  select(model).where(model.organization_id == org_id))
         records = db.scalars(query.order_by(model.id)).all()
+        if model is BudgetItem:
+            schedules = {row.id: {"version": row.version, "rolling": row.rolling,
+                "next_month": row.next_month, **row.template}
+                for row in db.scalars(select(BillSeries).where(BillSeries.organization_id == org_id))}
+            return [{**serialize(row), **{"series_" + k: v for k, v in schedules.get(row.series_id, {}).items()}}
+                    for row in records]
         return [serialize(record) for record in records]
 
     def create_record(org_id: int, payload: schema, member: Membership = Depends(writable_workspace),
                       db: Session = Depends(get_db)):
         record = model(organization_id=org_id)
         db.add(record)
-        return save(db, record, payload, True)
+        return save(db, record, payload, True, member)
 
     def update_record(org_id: int, record_id: int, payload: schema,
                       member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
         record = find(db, org_id, record_id)
-        return save(db, record, payload, False)
+        return save(db, record, payload, False, member)
 
     def delete_record(org_id: int, record_id: int, member: Membership = Depends(writable_workspace),
                       db: Session = Depends(get_db)):
@@ -170,6 +192,15 @@ def install_records(path: str, model, schema):
         if getattr(record, "posting_key", None) or getattr(record, "settled_amount", None):
             raise HTTPException(409, "Linked payments cannot be deleted independently.")
         try:
+            if model is BudgetItem and record.series_id:
+                schedule = db.scalar(select(BillSeries).where(BillSeries.id == record.series_id,
+                    BillSeries.organization_id == org_id).with_for_update())
+                others = db.scalar(select(BudgetItem.id).where(BudgetItem.organization_id == org_id,
+                    BudgetItem.series_id == record.series_id, BudgetItem.id != record.id).limit(1).with_for_update())
+                schedule.version += 1
+                if not others and schedule.rolling:
+                    raise HTTPException(409, "Turn off automatic extension before deleting the last bill.")
+            log(db, member, "Deleted " + path, {"before": snapshot(record)})
             db.delete(record)
             db.commit()
         except IntegrityError:
@@ -233,6 +264,8 @@ def adjust_balance(org_id: int, record_id: int, payload: BalanceAdjustment,
     )
     db.add(entry)
     try:
+        db.flush()
+        log(db, member, "Adjusted balance", {"transaction": snapshot(entry), "before": before, "after": after})
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -257,7 +290,7 @@ def void_bill(org_id: int, record_id: int, payload: VoidBill,
     if bill.status == "cancelled" or bill.settled_amount != payload.confirmed_amount:
         raise HTTPException(409, "This bill has changed or has no linked payments. Refresh and check again.")
     entries = db.scalars(select(Transaction).where(
-        Transaction.organization_id == org_id, Transaction.budget_id == record_id
+        Transaction.organization_id == org_id, Transaction.budget_id == record_id, Transaction.reversed.is_(False)
     ).with_for_update()).all()
     if (not entries or sum(t.amount for t in entries) != bill.settled_amount
             or any(t.transaction_type != "outflow" or not t.posting_key or t.payment_id for t in entries)):
@@ -265,6 +298,7 @@ def void_bill(org_id: int, record_id: int, payload: VoidBill,
 
     # Keep settled_amount and the original posting keys so the record stays locked
     # and a retried payment cannot re-create the expense.
+    log(db, member, "Voided bill", {"bill": snapshot(bill), "transactions": [snapshot(t) for t in entries]})
     bill.status = "cancelled"
     db.commit()
     return serialize(bill)
@@ -365,8 +399,11 @@ def import_transactions(org_id: int, payload: CsvImport,
         raise HTTPException(422, "Malformed CSV")
     if not rows:
         raise HTTPException(422, "CSV contains no transactions")
-    db.add_all(Transaction(organization_id=org_id, **item.model_dump()) for item in rows)
+    imported = [Transaction(organization_id=org_id, **item.model_dump()) for item in rows]
+    db.add_all(imported)
     try:
+        db.flush()
+        log(db, member, "Imported transactions", {"transaction_ids": [row.id for row in imported]})
         db.commit()
     except IntegrityError:
         db.rollback()

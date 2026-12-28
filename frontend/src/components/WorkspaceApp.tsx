@@ -1,3 +1,4 @@
+import { Activity as AuditTrail, Alerts, OperationForm, type Operation } from "./Operations";
 import Insights from "./Insights";
 import { expenseQuery, type Query } from "../lib/recordQuery";
 import { useSectionNavigation } from "./useSectionNavigation";
@@ -5,9 +6,9 @@ import BalanceAdjustment from "./BalanceAdjustment";
 import type { AdjustmentMode } from "../lib/balanceAdjustment";
 import CategoryField from "./CategoryField";
 import BudgetReview from "./BudgetReview";
-import { ExtensionLimit, PaymentPlan } from "./PaymentPlan";
+import { ExtensionLimit, BillLocks, PaymentPlan } from "./PaymentPlan";
 import RecordList from "./RecordList";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import axios from "axios";
 import {
   Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3,
@@ -77,11 +78,11 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
     return () => { channel.close(); updates.current = null; };
   }, [token, orgId]);
 
-  function refreshWorkspace() {
+  const refreshWorkspace = useCallback(() => {
     setRevision(n => n + 1);
     // Share only an invalidation signal. Every tab reloads via its own session.
     updates.current?.postMessage(orgId);
-  }
+  }, [orgId]);
 
   async function authenticate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setBusy(true); setError("");
@@ -136,12 +137,14 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
           {page === "Overview" && <p>Your business financial position, at a glance.</p>}
         </div></section>
         {error && <div className="ws-alert" role="alert">{error}</div>}
+        <Alerts userId={identity.id} token={token} orgId={orgId} writable={org?.role !== "viewer"} revision={revision}
+          navigate={navigate} refresh={refreshWorkspace}/>
         {kinds.map(kind => renderSection(kind,
           <Records canAdjust={org?.role !== "viewer"} preset={presets[kind]} token={token} orgId={orgId} kind={kind}
             revision={revision} onChange={refreshWorkspace} onNavigate={navigate} />))}
         {renderSection("Overview", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
         {renderSection("Forecast", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} forecast />)}
-        {renderSection("Decision Lab", <Decision token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
+        {renderSection("Decision Lab", <Decision writable={org?.role !== "viewer"} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
         {renderSection("Insights", <Insights dark={dark} onNavigate={navigate} token={token} orgId={orgId} revision={revision} />)}
         {renderSection("Profile", <section className="panel ws-card ws-form">
           <h2>Account details</h2><p>{identity.full_name}</p><p>{identity.email}</p>
@@ -170,6 +173,11 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
   canAdjust: boolean; preset?: { query: Query; version: number }; token: string; orgId: number; kind: RecordKind; revision: number;
   onChange: () => void; onNavigate: (page: Page) => void;
 }) {
+  const [operation, setOperation] = useState<Operation>();
+  function manage(kind: Operation["kind"], row: FinancialRecord) {
+    setOperation({kind, row}); setShowForm(false); setEditing(null);
+    setError(""); setNotice(""); window.scrollTo(0,0);
+  }
   const [records, setRecords] = useState<FinancialRecord[]>([]);
   const [adjusting, setAdjusting] = useState<FinancialRecord | null>(null);
   const [editing, setEditing] = useState<FinancialRecord | null>(null);
@@ -211,7 +219,7 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
     return () => { active = false; };
   }, [token, orgId, kind, revision]);
   function open(record: FinancialRecord | null, settle = false) {
-    setAdjusting(null);
+    setAdjusting(null); setOperation(undefined);
     setEditing(record); setDirection(String(record?.transaction_type ?? "inflow"));
     setPaymentStatus(settle ? finalStatus : String(record?.status ?? (isBill ? "planned" : "pending")));
     setPostingKey(crypto.randomUUID());
@@ -340,7 +348,13 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
     </div>
     {error && <div className="ws-alert" role="alert">{error}</div>}
     {notice && <div className="ws-notice" role="status">{notice}</div>}
-    {kind === "transactions" && <Balances accounts={accounts}/>}
+    {kind === "transactions" && <>
+      <AuditTrail token={token} orgId={orgId} revision={revision}/>
+      <Balances accounts={accounts}/>
+    </>}
+    {operation && <OperationForm key={operation.kind + operation.row.id} token={token} orgId={orgId}
+      operation={operation} records={records} cancel={() => setOperation(undefined)}
+      done={message => { setOperation(undefined); setNotice(message); onChange(); }}/>}
     {adjusting && <BalanceAdjustment key={postingKey} name={String(adjusting.name)} current={String(adjusting.balance_exact)}
       stale={!latestAccount?.is_active || latestAccount.balance_exact !== adjusting.balance_exact}
       busy={busy} onSave={adjustBalance} onCancel={() => { setAdjusting(null); setError(""); }}/>}
@@ -395,7 +409,7 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
           <label>Priority<select name="priority" defaultValue={value("priority","normal")}>
             {["normal","high","critical","optional"].map(p => <option key={p}>{p}</option>)}</select></label>
           <label>Schedule<select name="is_recurring" value={String(recurring)} onChange={e => setRecurring(e.target.value === "true")}>
-            <option value="false">One-time</option><option value="true" disabled={!!editing && !editing.is_recurring || paymentStatus !== "planned" && !editing}>Monthly</option></select></label>
+            <option value="false" disabled={!!editing?.series_id}>One-time</option><option value="true" disabled={!!editing && !editing.is_recurring || paymentStatus !== "planned" && !editing}>Monthly</option></select></label>
           <label>Status<select name="status" value={paymentStatus} onChange={e => {
             setPaymentStatus(e.target.value);
             if (!editing && e.target.value !== "planned") setRecurring(false);
@@ -433,12 +447,21 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
         ...r, account_name: accounts.find(a => a.id === r.account_id)?.name ?? null,
       })) : records} actions={r => {
         if (r.is_adjustment) return <span className="ws-help">Balance correction</span>;
-        if (r.payment_id || r.budget_id) return <span className="ws-help">Linked transaction</span>;
+        if (r.payment_id || r.budget_id) return <>
+          <span className="ws-help">Linked transaction</span>
+          {canAdjust && <button className="ws-link" onClick={() => manage("reverse", r)}>Reverse instalment</button>}
+        </>;
+        const manageSeries = isBill && canAdjust && r.series_id ?
+          <button className="ws-chip" onClick={() => manage("series", r)}>Manage series</button> : null;
         const linked = Number(r.settled_amount) > 0;
-        if (isBill && r.status === "voided") return <span className="ws-help">Payment reversed</span>;
+        if (isBill && r.status === "voided") return <><span className="ws-help">Payment reversed</span>{manageSeries}</>;
         if (!isBill && linked && r.status === finalStatus) return <span className="ws-help">Settled</span>;
         const payable = (isBill && r.status === "planned") || (isReceipt && r.status === "pending");
         return <>
+          {manageSeries}
+          {isBill && canAdjust && !r.series_id && r.is_recurring && payable && !linked &&
+            <button className="ws-chip" onClick={() => manage("group", r)}>Group monthly bills</button>}
+          {kind === "transactions" && canAdjust && <button className="ws-link" onClick={() => manage("match",r)}>Match record</button>}
           {kind === "accounts" && canAdjust && r.is_active && String(r.opening_date) <= today() &&
             <button className="ws-chip adjust-action" disabled={busy} onClick={() => openAdjustment(r)}>Adjust balance</button>}
           {payable && <button className="ws-chip" disabled={busy} onClick={() => open(r, true)}>{isBill ? "Pay" : "Receive"}</button>}
@@ -518,13 +541,17 @@ function Summary({ token, orgId, revision, onNavigate, dark, forecast = false }:
   </>;
 }
 
-function Decision({ token, orgId, revision, onNavigate, dark }: {
+function Decision({ token, orgId, revision, onNavigate, dark, writable }: {
+  writable: boolean;
   token: string; orgId: number; revision: number; onNavigate: (page: Page) => void; dark: boolean;
 }) {
   const [payments, setPayments] = useState<FinancialRecord[]>([]);
   const [loadedRevision, setLoadedRevision] = useState(-1);
   const [retry, setRetry] = useState(0);
   const [delays, setDelays] = useState<Record<number, number>>({});
+  const [bills, setBills] = useState<FinancialRecord[]>([]);
+  const [locks, setLocks] = useState<number[]>([]);
+  const [approved, setApproved] = useState(0);
   const [extension, setExtension] = useState(7);
   const [requested, setRequested] = useState<PaymentDelay[] | null>(null);
   const [comparison, setComparison] = useState<{ result: MultipleDelayScenario; revision: number } | null>(null);
@@ -535,10 +562,14 @@ function Decision({ token, orgId, revision, onNavigate, dark }: {
 
   useEffect(() => {
     let active = true;
-    workspaceClient(token).get<FinancialRecord[]>(`/workspaces/${orgId}/expected-payments`).then(({ data }) => {
+    const api = workspaceClient(token);
+    Promise.all([api.get<FinancialRecord[]>(`/workspaces/${orgId}/expected-payments`),
+      api.get<FinancialRecord[]>(`/workspaces/${orgId}/budgets`)]).then(([{data}, schedule]) => {
       if (!active) return;
       const pending = data.filter(p => p.status === "pending");
       const ids = new Set(pending.map(p => Number(p.id)));
+      setBills(schedule.data);
+      setLocks(previous => previous.filter(id => schedule.data.some(b => b.id === id && b.status === "planned")));
       setPayments(pending);
       setDelays(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => ids.has(Number(id)))));
       setRequested(previous => previous?.filter(d => ids.has(d.payment_id)) ?? null);
@@ -554,14 +585,14 @@ function Decision({ token, orgId, revision, onNavigate, dark }: {
     if (loading || !requested?.length) return;
     let active = true;
     workspaceClient(token).post<MultipleDelayScenario>(
-      `/workspaces/${orgId}/simulate-delays`, { delays: requested, max_extension_days: extension }
+      `/workspaces/${orgId}/simulate-delays`, { delays: requested, max_extension_days: extension, locked_bill_ids: locks }
     ).then(({ data }) => {
       if (active) setComparison({ result: data, revision });
     }).catch(e => {
       if (active) { setComparison(null); setRequested(null); setError(errorMessage(e)); }
     });
     return () => { active = false; };
-  }, [token, orgId, revision, requested, loading, extension]);
+  }, [token, orgId, revision, requested, loading, extension, locks]);
 
   function changeDelays(next: Record<number, number>) {
     setDelays(next); setRequested(null); setComparison(null);
@@ -591,11 +622,12 @@ function Decision({ token, orgId, revision, onNavigate, dark }: {
             onChange={e => changeDelays({ ...delays, [Number(p.id)]: Math.max(0, Math.min(90, Math.trunc(Number(e.target.value)) || 0)) })}/></label>
         </div>)}
       <ExtensionLimit value={extension} onChange={days => { setExtension(days); changeDelays(delays); }}/>
+      <BillLocks bills={bills} locks={locks} disabled={!extension} onChange={ids => { setLocks(ids); changeDelays(delays); }}/>
       {requested?.length === 0 && <p role="status">The selected payments are no longer pending. Choose another payment.</p>}
       {error && <div className="ws-alert" role="alert">{error}</div>}
       <div className="ws-actions"><button className="ws-primary" disabled={loading || busy || !payments.length} onClick={simulate}>
         <FlaskConical size={16}/> {busy && !loading ? "Calculating…" : "Compare cash impact"}</button>
-        <button className="ws-secondary" onClick={() => { setExtension(7); changeDelays({}); }}>Reset</button></div>
+        <button className="ws-secondary" onClick={() => { setExtension(7); setLocks([]); changeDelays({}); }}>Reset</button></div>
     </section>
     {!!requested?.length && result && <section className="panel ws-card ws-decision-result"
       style={{ visibility: comparison.revision === revision ? "visible" : "hidden" }}>
@@ -618,6 +650,8 @@ function Decision({ token, orgId, revision, onNavigate, dark }: {
           <b>{currency(b.unfunded_amount)} unfunded</b></div>) : <p className="ws-help">No additional bills became unfunded.</p>}
       <p className="ws-help"><CircleHelp size={15}/> Review affected bills and discuss any date changes with suppliers before acting.</p>
     </section>}
-    {comparison?.revision === revision && !!requested?.length && <PaymentPlan result={comparison.result}/>}
+    {comparison?.revision === revision && !!requested?.length && <PaymentPlan result={comparison.result}
+      access={writable ? {token, orgId, saved: () => setApproved(n => n+1)} : undefined}/>}
+    <AuditTrail token={token} orgId={orgId} revision={revision+approved} approvals/>
   </>;
 }

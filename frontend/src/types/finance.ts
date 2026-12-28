@@ -168,6 +168,13 @@ export interface MonthlyBudget extends BudgetAmounts {
 }
 
 export interface PaymentPlan {
+  snapshot: string;
+  request: { delays: PaymentDelay[]; locked_bill_ids: number[]; max_extension_days: number };
+  combined: null | {
+    actions: {kind: string; event_id: number; name: string; amount: Money; from_date: string; to_date: string}[];
+    remaining_gap: Money; gap_reduction: Money; first_shortage_date: string | null;
+    closing_balance: Money; affected: AffectedObligation[];
+  };
   extension_days: number;
   truncated: boolean;
   options: {

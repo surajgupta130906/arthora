@@ -22,7 +22,7 @@ def active_transactions(org_id: int, *, include_adjustments: bool = False):
     query = select(Transaction).outerjoin(BudgetItem, (
         (BudgetItem.id == Transaction.budget_id) & (BudgetItem.organization_id == org_id)
     )).where(
-        Transaction.organization_id == org_id,
+        Transaction.organization_id == org_id, Transaction.reversed.is_(False),
         (BudgetItem.id.is_(None) | (BudgetItem.status != "cancelled") | (BudgetItem.settled_amount == 0)),
     )
     return query if include_adjustments else query.where(~Transaction.is_adjustment)

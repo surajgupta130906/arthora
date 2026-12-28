@@ -134,6 +134,7 @@ class Transaction(Base):
         BigInteger, ForeignKey("budget_items.id", name="fk_tx_budget_id", ondelete="RESTRICT"))
     payment_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("expected_payments.id", name="fk_tx_payment_id", ondelete="RESTRICT"))
+    reversed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
     posting_key: Mapped[str | None] = mapped_column(String(36))
 
     @hybrid_property

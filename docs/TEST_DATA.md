@@ -267,7 +267,7 @@ Use a fresh QA workspace. D is the day the workspace was seeded.
    toward this bill and check ₹4,000 spent, ₹6,000 unpaid and ₹6,000 below
    budget. Void the bill. Both linked entries should disappear from the report.
 2. Download the CSV. Compare the totals with the monthly cards. The export
-   includes every category even if the overrun filter is active. Select
+   includes every category on the Iteration 4 branch. In 4.5 choose Export full month. Select
    another month, leave the section and return. The month should persist.
 3. In a fresh workspace delay Ganga Retail by 15 days. Staff wages first
    fall short on D+8. Peak shortage is ₹60,000. Collecting ₹60,000 by D+8
@@ -337,3 +337,31 @@ Check the following after saving.
 5. Partially receive an invoice and check that the unpaid amount falls by
    the receipt amount. Check that it only joins payment history after full
    settlement. Void a paid bill and confirm its spending disappears.
+
+## Iteration 4.5
+
+Use fictional data in a disposable local workspace. Verify Alembic reports
+`b5a15e04d701` before starting. Use a new workspace for step 1.
+
+1. Start with ₹50,000 cash. Enter ₹50,000 critical wages, ₹10,000 optional
+   ads and ₹5,000 normal stock all due in three days. Schedule a ₹30,000
+   receipt in five days. Delay it two days and allow seven days of extension.
+   Decision Lab should show a ₹15,000 peak gap and a combined plan with zero
+   gap. Fix the ads date and compare again. ₹10,000 should remain uncovered.
+   Approve the plan with a note. Verify history and unchanged balances and dates.
+2. Create three monthly ₹1,000 bills starting on a 31st. Part-pay the first
+   by ₹400. Apply ₹1,200 to all unpaid occurrences and append one month.
+   The first still has ₹600 outstanding. Verify the shorter calendar months.
+   Enable rolling. Reload twice and verify that no duplicate months appear.
+3. Reverse the ₹400 instalment in Transactions with a reason. Verify the
+   restored bank balance, ₹1,000 due, spending chart, forecast and activity.
+   Record the correct payment. Test the same flow for a customer receipt.
+4. In the seeded QA workspace select an unlinked transaction matching a
+   historical paid bill, or create a matching manual expense first. Select
+   Match record and confirm the source. Cash should stay unchanged.
+5. Filter the budget report by category, overspending or unpaid balances.
+   Compare cards with the filtered CSV, then export the full month. Change
+   the forecast range and check receipts, payments, closing cash and peak gap.
+6. Add an unbudgeted expense. Mark its alert read, reload and change the
+   amount. The new amount should appear unread. Delete the expense and
+   check the alert clears. Browser notifications are optional.

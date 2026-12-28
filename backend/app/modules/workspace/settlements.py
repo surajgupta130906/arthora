@@ -1,5 +1,4 @@
 """Workspace payments and ledger entries commit in one database transaction."""
-from calendar import monthrange
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
@@ -11,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dates import business_today
 from app.modules.budgets.models import BudgetItem
+from app.modules.workspace.series import start
 from app.modules.finance.models import ExpectedPayment, FinancialAccount, Transaction
 
 
@@ -69,13 +69,9 @@ def apply_schedule(db, record, payload, values, creating):
         setattr(record, key, value)
 
     if months > 1:
-        anchor = record.due_date
-        for offset in range(1, months):
-            year, month = divmod(anchor.year * 12 + anchor.month - 1 + offset, 12)
-            if year > 9999:
-                raise HTTPException(422, "Monthly schedule exceeds the supported date range.")
-            due = date(year, month + 1, min(anchor.day, monthrange(year, month + 1)[1]))
-            db.add(BudgetItem(organization_id=record.organization_id, **{**values, "due_date": due}))
+        start(db, [record], months - 1)
+    elif not receipt and record.series_id and not record.is_recurring:
+        raise HTTPException(409, "Use the monthly schedule settings for grouped bills.")
     if not posting:
         return
 
@@ -96,7 +92,7 @@ def apply_schedule(db, record, payload, values, creating):
     if prior:
         link = Transaction.payment_id if receipt else Transaction.budget_id
         latest = db.scalar(select(Transaction.transaction_date).where(
-            Transaction.organization_id == org, link == record.id
+            Transaction.organization_id == org, link == record.id, Transaction.reversed.is_(False)
         ).order_by(Transaction.transaction_date.desc()).limit(1).with_for_update())
         if latest and posting.date_paid < latest:
             raise HTTPException(422, "Payment predates the previous instalment.")

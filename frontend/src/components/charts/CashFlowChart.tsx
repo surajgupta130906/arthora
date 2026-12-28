@@ -4,7 +4,7 @@ import ReactECharts from "echarts-for-react";
 import type { EChartsOption } from "echarts";
 import type { Forecast } from "../../types/finance";
 import { currency, compactMoney, formatDate } from "../../lib/format";
-import { forecastWindow } from "../../lib/forecastWindow";
+import { forecastWindow, horizonSummary } from "../../lib/forecastWindow";
 
 export default function CashFlowChart({ forecast, baseline, dark = true }: {
   forecast: Forecast; baseline?: Forecast; dark?: boolean;
@@ -13,6 +13,7 @@ export default function CashFlowChart({ forecast, baseline, dark = true }: {
   const [picked, setPicked] = useState("");
   const [today] = useState(() => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" }));
   const { dates, values, original } = forecastWindow(forecast.as_of ?? today, days, forecast, baseline);
+  const totals = horizonSummary(forecast, dates[dates.length-1]);
   const index = dates.includes(picked) ? dates.indexOf(picked) : dates.length - 1;
   const events = forecast.timeline.filter(e => e.date === dates[index]);
   const timestamps = dates.map(date => new Date(date + "T00:00:00").getTime());
@@ -71,6 +72,13 @@ export default function CashFlowChart({ forecast, baseline, dark = true }: {
     <div className="chart-ranges" role="group" aria-label="Chart time range">
       {[7, 30, 60, 0].map(range => <button key={range} aria-pressed={days === range}
         onClick={() => { setDays(range); setPicked(""); }}>{range ? range + "D" : "All"}</button>)}
+    </div>
+    <div className="op-range" aria-live="polite">
+      <span>{baseline ? "With delays" : "Cash flow"} through<strong>{formatDate(dates[dates.length-1])}</strong></span>
+      <span>Expected in<strong>{currency(totals.received)}</strong></span>
+      <span>Due out<strong>{currency(totals.spent)}</strong></span>
+      <span>Closing cash<strong>{currency(totals.closing)}</strong></span>
+      <span>Peak shortage<strong className={totals.gap ? "negative" : ""}>{currency(totals.gap)}</strong></span>
     </div>
     {dates.length === 1 ? <p className="ws-help">No future dates scheduled. Add a receipt or bill to see the trend.</p> :
       <ReactECharts option={options} notMerge style={{height: 280}} onEvents={{

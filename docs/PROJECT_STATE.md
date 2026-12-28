@@ -5,6 +5,44 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 4.5 checkpoint
+
+Branch `feature/iteration-4-5` follows `d2fded3`. Run the migration from
+`f63d128bd7a0` to `b5a15e04d701` before using this branch. Stop the API
+first and back up local data. Downgrade is blocked when it would discard
+history. Older branches and the hosted preview have different schemas.
+
+- The combined planner minimises peak shortage over the allowed timing
+  choices. Delayed collections may return to the original receipt date.
+  Eligible bills may move to a scheduled receipt date within the extension.
+  Moving cash in earlier or out later improves or preserves each day's cash.
+  Applying every permitted shift establishes the minimum attainable gap.
+  The planner removes redundant moves and replays the result. It does not
+  minimise fees or the number of actions. No partial bill deferrals, borrowing
+  or contract renegotiation costs are assumed. Locks apply within a scenario.
+- Approvals re-run the scenario, check its snapshot, and store the selected
+  recommendation with the actor, time, amounts and assumptions. Duplicate
+  approvals for the same member and unchanged option are rejected. No cash
+  is posted. Viewers can inspect activity and acknowledge their own alerts.
+- Reversing a settlement preserves its posting key, reopens the parent and
+  excludes the reversed row from active cash, analytics and reports.
+  Historical matching requires an explicit equal-amount, same-direction
+  transaction, with a matching receipt date for incoming payments. A posted
+  bank adjustment stays separate. Reversed links still protect originals
+  from deletion. Use cancellation for an obsolete reopened obligation.
+- New monthly groups retain the due day and the next unissued month. Existing
+  ungrouped monthly bills can be selected explicitly. All unpaid, this and
+  following unpaid, and new-only scopes skip settled and cancelled records.
+  Rolling is opt-in and fills through the eleventh following month when a
+  writable workspace opens or reaches a new month. It skips past months,
+  never recreates removed slots and stops issuing when switched off.
+- In-app alerts refresh on changes, tab focus and approximately every minute
+  while active. Read state is per user and condition, including the amount.
+  Optional desktop delivery requires browser permission and an open session.
+  The notification omits financial details. There is no external email or
+  always-running background sender.
+- The historical checkpoints below refer to their respective branch versions.
+
 ## Business insights checkpoint
 
 Branch `feature/actionable-insights` follows `0979f30`. The migration head
@@ -141,8 +179,8 @@ Reverting the schema is blocked while linked postings exist.
 ## Verification
 Run `cd backend && python -m pytest -q` with the project virtual environment.
 Run `cd frontend && npm ci && npm run build`.
-MySQL migration SQL generation was checked offline. Live MySQL/TiDB migrations,
-production authentication and deployed end-to-end behavior remain unverified.
+MySQL migration SQL generation was checked offline. Iteration 4.5 also passed the new operations suite on an isolated MySQL 8.4.13 server.
+Hosted TiDB migrations, production authentication and deployed behavior remain unverified.
 The frontend build currently reports a large bundle warning.
 
 Synthetic holdout evaluation: classifier Brier 0.179, customer baseline 0.175.
@@ -151,15 +189,11 @@ not establish real-world predictive performance. The holdout also informs
 model selection, so an independent final test set is still needed.
 
 ## Remaining work
-1. Extend whole-bill voids with an audit trail, individual corrections and historical matching.
-2. Add series-wide changes, rolling recurrence and horizon-specific summary totals.
-3. Extend the monthly budget CSV and on-screen flags with report filters, alert delivery and deduplication.
-4. Extend the payment comparisons to combined actions, individually locked dates and explicit approval history.
-5. Add durable model training/version registry, calibration, independent testing,
+1. Add durable model training/version registry, calibration, independent testing,
    scheduled inference, monitoring and representative data validation.
-6. Complete accounting connectors with secure credential handling.
-7. Harden authentication, rate limiting, session cleanup and production security.
-8. Run MySQL integration, browser end-to-end and deployment tests; document
+2. Complete accounting connectors with secure credential handling.
+3. Harden authentication, rate limiting, session cleanup and production security.
+4. Run deployment and hosted integration tests; document
    setup, operating limits and recovery procedures.
 
 Do not deploy or apply migrations to the existing hosted database without

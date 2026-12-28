@@ -2,7 +2,7 @@ import Insights from "./components/Insights";
 import { expenseQuery } from "./lib/recordQuery";
 import { useSectionNavigation } from "./components/useSectionNavigation";
 import BudgetReview from "./components/BudgetReview";
-import { ExtensionLimit, PaymentPlan } from "./components/PaymentPlan";
+import { BillLocks, ExtensionLimit, PaymentPlan } from "./components/PaymentPlan";
 import RecordList from "./components/RecordList";
 import { useEffect, useState } from "react";
 
@@ -99,6 +99,7 @@ export default function App() {
 
   const [scenario, setScenario] =
   useState<MultipleDelayScenario | null>(null);
+  const [locks, setLocks] = useState<number[]>([]);
   const [extension, setExtension] = useState(7);
   const [simulating, setSimulating] = useState(false);
   const [scenarioError, setScenarioError] = useState("");
@@ -181,7 +182,7 @@ export default function App() {
 
   try {
     const result = await financeApi.simulateDelays(
-      adjustments, extension
+      adjustments, extension, locks
     );
 
     setScenario(result);
@@ -633,10 +634,12 @@ export default function App() {
                         </article>
                       );
                     })}
+                    <BillLocks bills={workspace.budgets} locks={locks} disabled={simulating || !extension}
+                      onChange={ids => { setLocks(ids); setScenario(null); }}/>
                     <ExtensionLimit value={extension} disabled={simulating} onChange={days => { setExtension(days); setScenario(null); }}/>
                     <div className="scenario-actions">
                       <button className="primary-button" onClick={runSimulation} disabled={simulating || !workspace.payments.some(p => p.status === "pending")}><FlaskConical size={18}/>{simulating ? "Calculating impact..." : "See business impact"}</button>
-                      <button className="text-button" disabled={simulating} onClick={() => { setExtension(7); setDelays({}); setScenario(null); setScenarioError(""); }}><RefreshCw size={16}/>Reset all delays</button>
+                      <button className="text-button" disabled={simulating} onClick={() => { setExtension(7); setLocks([]); setDelays({}); setScenario(null); setScenarioError(""); }}><RefreshCw size={16}/>Reset all delays</button>
                     </div>
                     {scenarioError && <p className="negative" role="alert">{scenarioError}</p>}
                   </section>

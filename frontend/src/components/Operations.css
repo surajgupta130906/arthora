@@ -1,0 +1,39 @@
+.op-history, .op-form, .op-alerts, .op-best, .op-inline { min-width: 0; overflow-wrap: anywhere; }
+.op-history > section, .op-alerts > .panel { margin-top: 10px; max-height: 480px; overflow-y: auto; }
+.op-alerts { display: grid; gap: 6px; }
+.op-alerts > button { justify-self: start; }
+.op-alerts .plan-bill .ws-link { text-align: left; min-width: 0; }
+.op-best {
+  display: grid; gap: 12px; padding: 18px; background: var(--elevated);
+  border: 1px solid var(--accent-text); border-radius: 14px; font-size: 14px;
+}
+.op-check, .ws-form label.op-check {
+  display: flex; align-items: center; gap: 9px; font-size: 14px; min-height: 40px;
+  padding: 6px 0; flex-direction: row; cursor: pointer; overflow-wrap: anywhere;
+}
+.op-check input[type=checkbox], .ws-form .op-check input[type=checkbox] {
+  width: 18px; height: 18px; min-height: 18px; flex: none; accent-color: var(--accent);
+}
+.op-data { margin: 5px 0; font-size: 13px; }
+.op-data > div { border-top: 1px solid var(--border); padding: 6px; display: flex; gap: 8px; flex-wrap: wrap; }
+.op-data dt { color: var(--muted); text-transform: capitalize; flex: 0 1 140px; }
+.op-data dd { margin: 0; flex: 1 1 240px; min-width: 0; }
+.op-inline { display: grid; gap: 12px; }
+.op-inline input, .report-filters select, .report-filters input {
+  display: block; width: 100%; margin-top: 5px; background: var(--surface); color: var(--text);
+  padding: 10px; border-radius: 8px; border: 1px solid var(--border); min-width: 0; min-height: 40px;
+}
+.report-filters { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr)); font-size: 13px; }
+.report-filters label { min-width: 0; }
+.op-range { display: flex; flex-wrap: wrap; gap: 10px 20px; padding: 12px 0; font-size: 13px; color: var(--muted); }
+.op-range strong { display: block; color: var(--text); font-size: 15px; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .op-history > section, .op-alerts > .panel, .op-best { padding: 12px; }
+  .op-data dt { flex-basis: 100%; }
+  .op-data > div { padding: 4px 2px; }
+  .plan-head > button { max-width: 100%; white-space: normal; }
+}
+.ledger-row .ledger-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 42%; }
+@container (max-width: 720px) {
+  .ledger-row .ledger-actions { max-width: none; justify-content: flex-start; }
+}

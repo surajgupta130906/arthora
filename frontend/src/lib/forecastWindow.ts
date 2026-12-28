@@ -17,3 +17,15 @@ export function forecastWindow(start: string, days: number, forecast: Forecast, 
   }
   return { dates, values: balances(forecast), original: baseline && balances(baseline) };
 }
+
+export function horizonSummary(plan: Forecast, end: string) {
+  let received = 0, spent = 0, closing = Number(plan.opening_balance), low = closing;
+  for (const row of plan.timeline) {
+    if (row.date > end) break;
+    if (row.type === "inflow") received += Number(row.amount);
+    else spent += Number(row.amount);
+    closing = Number(row.projected_balance);
+    low = Math.min(low, closing);
+  }
+  return { received, spent, closing, gap: Math.max(0, -low) };
+}

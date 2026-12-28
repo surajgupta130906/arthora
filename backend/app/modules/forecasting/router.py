@@ -1,4 +1,7 @@
+from dataclasses import replace
 from datetime import date
+from hashlib import sha256
+import json
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -20,6 +23,7 @@ from app.modules.forecasting.engine import (
     simulate_multiple_payment_delays,
 )
 
+from app.modules.forecasting.combined import optimise
 from app.modules.forecasting.mitigation import alternatives
 from app.modules.forecasting.schemas import (
     DelayScenarioRequest,
@@ -148,12 +152,23 @@ def run_multiple_delay_scenario(
 
     try:
 
+        events.sort(key=lambda e: e.event_id)
+        locks = set(request.locked_bill_ids)
+        if not locks <= {-e.event_id for e in events if e.event_type == "outflow"}:
+            raise HTTPException(422, "A locked bill is no longer scheduled. Refresh and try again.")
+        events = [replace(e, can_reschedule=False) if -e.event_id in locks else e for e in events]
         result = simulate_multiple_payment_delays(
             opening_balance,
             events,
             delays
         )
         result["planning"] = alternatives(opening_balance, events, result, request.max_extension_days)
+        plan = result["planning"]
+        plan["combined"] = optimise(opening_balance, events, result, request.max_extension_days)
+        plan["request"] = request.model_dump()
+        # Compare a server-recomputed snapshot on approval, including all dates and amounts.
+        snapshot = [org_id, business_today(), opening_balance, [vars(e) for e in events], plan]
+        plan["snapshot"] = sha256(json.dumps(snapshot, sort_keys=True, default=str).encode()).hexdigest()
         result["baseline"]["as_of"] = result["scenario"]["as_of"] = business_today()
         return result
 
