@@ -16,15 +16,30 @@ from app.modules.budgets.models import BudgetItem
 ZERO = Decimal("0")
 
 
-def active_transactions(org_id: int):
-    """Voiding a bill cancels its linked outflows, retaining the original rows."""
-    voided = select(BudgetItem.id).where(
-        BudgetItem.organization_id == org_id,
-        BudgetItem.id == Transaction.budget_id,
-        BudgetItem.status == "cancelled",
-        BudgetItem.settled_amount > 0,
-    ).exists()
-    return select(Transaction).where(Transaction.organization_id == org_id, ~voided)
+def active_transactions(org_id: int, *, include_adjustments: bool = False):
+    """Reporting excludes corrections. Ledger and balances explicitly include them."""
+    # Join the bill so locking reads also see its current void status.
+    query = select(Transaction).outerjoin(BudgetItem, (
+        (BudgetItem.id == Transaction.budget_id) & (BudgetItem.organization_id == org_id)
+    )).where(
+        Transaction.organization_id == org_id,
+        (BudgetItem.id.is_(None) | (BudgetItem.status != "cancelled") | (BudgetItem.settled_amount == 0)),
+    )
+    return query if include_adjustments else query.where(~Transaction.is_adjustment)
+
+
+def signed_amount():
+    return case((Transaction.transaction_type == "inflow", Transaction.amount), else_=-Transaction.amount)
+
+
+def locked_balance(db: Session, account: FinancialAccount, today: date) -> Decimal:
+    # A normal SELECT may reuse the earlier authentication snapshot on MySQL.
+    # Lock the current ledger rows after locking the selected account.
+    amounts = active_transactions(account.organization_id, include_adjustments=True).where(
+        Transaction.account_id == account.id,
+        Transaction.transaction_date.between(account.opening_date, today),
+    ).with_only_columns(signed_amount(), maintain_column_froms=True).with_for_update()
+    return account.opening_balance + sum(db.scalars(amounts), ZERO)
 
 
 def get_transactions(db: Session, org_id: int):
@@ -54,15 +69,11 @@ def get_budget_items(db: Session, org_id: int):
 def account_positions(db: Session, org_id: int):
     """One current balance per account, with the original opening amount intact."""
     today = business_today()
-    signed = case(
-        (Transaction.transaction_type == "inflow", Transaction.amount),
-        else_=-Transaction.amount,
-    )
     # Aggregate once for the entire workspace. Keep the cutoff independent
     # of the dashboard's rolling 30-day expense window.
     movements = (
-        active_transactions(org_id)
-        .with_only_columns(Transaction.account_id, func.sum(signed).label("net"))
+        active_transactions(org_id, include_adjustments=True)
+        .with_only_columns(Transaction.account_id, func.sum(signed_amount()).label("net"))
         .join(FinancialAccount, FinancialAccount.id == Transaction.account_id)
         .where(FinancialAccount.organization_id == org_id,
                Transaction.transaction_date.between(FinancialAccount.opening_date, today))

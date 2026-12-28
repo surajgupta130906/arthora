@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowUpRight, ArrowUpDown, ChevronLeft, ChevronRight, Landmark,
   CalendarDays, ReceiptText, Search, SlidersHorizontal } from "lucide-react";
 import { currency, formatDate } from "../lib/format";
-import { dateFields, initialQuery, recordAmount, recordName, selectRecords, sortLabels,
+import { filterValue, dateFields, initialQuery, recordAmount, recordName, selectRecords, sortLabels,
   type Query, type SortOrder } from "../lib/recordQuery";
 import type { FinancialRecord, RecordKind } from "../services/workspaceApi";
 
@@ -22,6 +22,7 @@ const pageSize = 15;
 function display(field: string, value: string) {
   if (field === "is_recurring") return value === "true" ? "Recurring" : "One-time";
   if (field === "is_active") return value === "true" ? "Active" : "Inactive";
+  if (field === "transaction_type" && value === "adjustment") return "Balance adjustments";
   if (field === "transaction_type") return value === "inflow" ? "Money received" : "Money spent";
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
@@ -58,7 +59,7 @@ export default function RecordList({ records, kind, actions, preset }: {
     const options = new Map<string, string>();
     for (const r of records) {
       if (r[field] == null) continue;
-      const value = String(r[field]);
+      const value = String(filterValue(r, field));
       options.set(value, field === "account_id" ? String(r.account_name ?? value) : display(field, value));
     }
     const selected = query.filters[field] ?? "";

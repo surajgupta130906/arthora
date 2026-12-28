@@ -1,5 +1,7 @@
 import { expenseQuery, type Query } from "../lib/recordQuery";
 import { useSectionNavigation } from "./useSectionNavigation";
+import BalanceAdjustment from "./BalanceAdjustment";
+import type { AdjustmentMode } from "../lib/balanceAdjustment";
 import CategoryField from "./CategoryField";
 import BudgetReview from "./BudgetReview";
 import { ExtensionLimit, PaymentPlan } from "./PaymentPlan";
@@ -134,7 +136,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
         </div></section>
         {error && <div className="ws-alert" role="alert">{error}</div>}
         {kinds.map(kind => renderSection(kind,
-          <Records preset={kind === "transactions" ? preset : undefined} token={token} orgId={orgId} kind={kind}
+          <Records canAdjust={org?.role !== "viewer"} preset={kind === "transactions" ? preset : undefined} token={token} orgId={orgId} kind={kind}
             revision={revision} onChange={refreshWorkspace} onNavigate={navigate} />))}
         {renderSection("Overview", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
         {renderSection("Forecast", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} forecast />)}
@@ -163,11 +165,12 @@ function Balances({ accounts }: { accounts: { id: number; name: string; balance:
 
 type Account = FinancialRecord & { id: number; name: string; balance: number | string };
 
-function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }: {
-  preset?: { query: Query; version: number }; token: string; orgId: number; kind: RecordKind; revision: number;
+function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, onNavigate }: {
+  canAdjust: boolean; preset?: { query: Query; version: number }; token: string; orgId: number; kind: RecordKind; revision: number;
   onChange: () => void; onNavigate: (page: Page) => void;
 }) {
   const [records, setRecords] = useState<FinancialRecord[]>([]);
+  const [adjusting, setAdjusting] = useState<FinancialRecord | null>(null);
   const [editing, setEditing] = useState<FinancialRecord | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState("");
@@ -207,6 +210,7 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
     return () => { active = false; };
   }, [token, orgId, kind, revision]);
   function open(record: FinancialRecord | null, settle = false) {
+    setAdjusting(null);
     setEditing(record); setDirection(String(record?.transaction_type ?? "inflow"));
     setPaymentStatus(settle ? finalStatus : String(record?.status ?? (isBill ? "planned" : "pending")));
     setPostingKey(crypto.randomUUID());
@@ -217,6 +221,30 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
     setSelectedCategory(String(record?.category ?? ""));
     setError(""); setNotice(""); setShowForm(true);
   }
+  function openAdjustment(account: FinancialRecord) {
+    setShowForm(false); setEditing(null); setAdjusting(account);
+    setPostingKey(crypto.randomUUID()); setError(""); setNotice("");
+    window.scrollTo(0, 0);
+  }
+
+  async function adjustBalance(mode: AdjustmentMode, amount: string, reason: string) {
+    if (!adjusting || busy) return;
+    setBusy(true); setError("");
+    try {
+      const { data } = await workspaceClient(token).post(
+        `/workspaces/${orgId}/accounts/${adjusting.id}/adjustments`,
+        { key: postingKey, mode, amount, reason, expected_balance: adjusting.balance_exact });
+      setAdjusting(null);
+      setNotice(`${adjusting.name} balance updated to ${currency(data.balance)}. Correction saved in Transactions.`);
+      onChange();
+    } catch (err) {
+      setError(errorMessage(err));
+      if (axios.isAxiosError(err) && err.response?.status === 409) {
+        setAdjusting(null); onChange();
+      }
+    } finally { setBusy(false); }
+  }
+
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError(""); setBusy(true);
     const raw = Object.fromEntries(new FormData(e.currentTarget));
@@ -298,11 +326,12 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
     } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
   }
   const value = (key: string, fallback = "") => String(editing?.[key] ?? fallback);
+  const latestAccount = adjusting && accounts.find(a => a.id === adjusting.id);
   const activeAccounts = accounts.filter(a => a.is_active !== false);
   const title = { accounts: "cash account", transactions: "transaction", "expected-payments": "customer payment", budgets: "budget or bill" }[kind];
   return <>
     <div className="ws-actions">
-      <button className="ws-primary" onClick={() => open(null)}>+ Add {title}</button>
+      <button className="ws-primary" disabled={busy} onClick={() => open(null)}>+ Add {title}</button>
       {kind === "transactions" && <label className="ws-secondary ws-upload">Import CSV
         <input type="file" accept=".csv,text/csv" disabled={busy} onChange={e => {
           const f = e.target.files?.[0]; if (f) void importCsv(f); e.target.value = "";
@@ -311,6 +340,9 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
     {error && <div className="ws-alert" role="alert">{error}</div>}
     {notice && <div className="ws-notice" role="status">{notice}</div>}
     {kind === "transactions" && <Balances accounts={accounts}/>}
+    {adjusting && <BalanceAdjustment key={postingKey} name={String(adjusting.name)} current={String(adjusting.balance_exact)}
+      stale={!latestAccount?.is_active || latestAccount.balance_exact !== adjusting.balance_exact}
+      busy={busy} onSave={adjustBalance} onCancel={() => { setAdjusting(null); setError(""); }}/>}
     {showForm && <section className="panel ws-card">
       <h2>{posting ? isBill ? "Pay bill" : "Record receipt" : editing ? "Edit " + title : "Add " + title}</h2>
       {prior > 0 && <p>{String(editing?.name ?? editing?.source_name)} · {currency(prior)} already recorded</p>}
@@ -319,7 +351,7 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
           <label>Account name<input name="name" defaultValue={value("name")} placeholder="Current account" required /></label>
           <label>Account type<select name="account_type" defaultValue={value("account_type","bank")}>
             <option value="bank">Bank</option><option value="cash">Cash</option><option value="other">Other</option></select></label>
-          {editing && <p className="ws-help">Current balance {currency(Number(editing.balance))}. Changes to the opening balance adjust current cash by the same amount.</p>}
+          {editing && <p className="ws-help">Current balance {currency(Number(editing.balance))}. Use Adjust balance for a correction today. Edit the opening amount only to correct the starting figure.</p>}
           <label>Opening balance (₹)<input name="opening_balance" type="number" step="0.01" defaultValue={value("opening_balance","0")} required /></label>
           <label>Opening date<input name="opening_date" type="date" max={today()} defaultValue={value("opening_date",today())} required /></label>
           <label>Active<select name="is_active" defaultValue={value("is_active","true")}><option value="true">Yes</option><option value="false">No</option></select></label>
@@ -399,12 +431,15 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
       <RecordList key={preset?.version} preset={preset?.query} kind={kind} records={kind === "transactions" ? records.map(r => ({
         ...r, account_name: accounts.find(a => a.id === r.account_id)?.name ?? null,
       })) : records} actions={r => {
+        if (r.is_adjustment) return <span className="ws-help">Balance correction</span>;
         if (r.payment_id || r.budget_id) return <span className="ws-help">Linked transaction</span>;
         const linked = Number(r.settled_amount) > 0;
         if (isBill && r.status === "voided") return <span className="ws-help">Payment reversed</span>;
         if (!isBill && linked && r.status === finalStatus) return <span className="ws-help">Settled</span>;
         const payable = (isBill && r.status === "planned") || (isReceipt && r.status === "pending");
         return <>
+          {kind === "accounts" && canAdjust && r.is_active && String(r.opening_date) <= today() &&
+            <button className="ws-chip adjust-action" disabled={busy} onClick={() => openAdjustment(r)}>Adjust balance</button>}
           {payable && <button className="ws-chip" disabled={busy} onClick={() => open(r, true)}>{isBill ? "Pay" : "Receive"}</button>}
           {isBill && linked && <button className="ws-link" disabled={busy} onClick={() => voidBill(r)}>Void bill</button>}
           {!linked && <>

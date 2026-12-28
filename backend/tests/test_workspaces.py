@@ -556,3 +556,91 @@ def test_custom_category_reuse_between_bills_transactions_and_import(payment_cas
     call("transactions/import", {"csv_text": csv})
     assert [c.casefold() for c in call(base+"outflow")["custom"]] == ["machine repair", "packaging"]
     assert call(base+"inflow")["custom"] == ["Commissions"]
+
+
+def test_adjust_current_balance_and_keep_reporting_separate(payment_case):
+    from uuid import uuid4
+    from app.core.dates import business_today
+
+    call, bill, post = payment_case
+    today = str(business_today())
+    secondary = call("accounts", {"name": "Till", "account_type": "cash", "opening_balance": 100,
+                                  "opening_date": today}, 201)
+    path = f"accounts/{secondary['id']}/adjustments"
+    call("transactions", {"account_id": secondary["id"], "transaction_type": "outflow",
+                          "category": "Supplies", "amount": "20.25", "transaction_date": today}, 201)
+    plans = ["budget-variance", "analytics", "categories?movement=outflow", "categories?movement=inflow"]
+    original = [call(p) for p in plans]
+    def adjust(mode, amount, expected, after):
+        payload = {"mode": mode, "amount": amount, "expected_balance": expected, "key": str(uuid4()),
+                   "reason": "Cash count"}
+        result = call(path, payload, 201)
+        assert result["balance"] == after and result["previous_balance"] == expected
+        assert call("accounts")[1]["opening_balance"] == 100
+        check_cash_links(call, {"Bank": 50000, "Till": after}, spent=20.25)
+        assert call("dashboard")["total_inflow"] == 0
+        assert [call(p) for p in plans] == original
+        return payload
+    first = adjust("set", 90, 79.75, 90)
+    call(path, first, 409)
+    adjust("subtract", 20, 90, 70)
+    adjust("add", 9.75, 70, 79.75)
+    call(path, first, 409)  # Retry with the original balance restored must still be rejected.
+    adjust("set", 0, 79.75, 0)
+    rows = call("transactions")
+    assert len(rows) == 5 and not rows[0]["is_adjustment"]
+    assert all(row["is_adjustment"] and "posting_key" not in row and "Cash count" in row["description"]
+               for row in rows[1:])
+    assert rows[-1]["transaction_type"] == "outflow" and rows[-1]["amount"] == 79.75
+    entry = f"transactions/{rows[-1]['id']}"
+    call(entry, status=409, method="DELETE")
+    call(entry, {"account_id": post()["account_id"], "transaction_type":"inflow", "amount": 100,
+                 "category":"Sales", "transaction_date":today}, status=409, method="PUT")
+    call(f"accounts/{secondary['id']}", status=409, method="DELETE")
+
+
+def test_adjustment_validates_balance_and_reflects_bill_void(payment_case):
+    from uuid import uuid4
+    from app.core.dates import business_today
+
+    call, bill, post = payment_case
+    account = call("accounts")[0]
+    path = f"accounts/{account['id']}/adjustments"
+    payload = {"mode": "set", "amount": 0, "expected_balance": 50000, "key": str(uuid4())}
+    for invalid in ({"mode":"invalid"}, {"amount":50000}, {"mode":"add","amount":-1},
+                    {"mode":"subtract"}, {"amount":"0.00001"}, {"amount":"NaN"}):
+        call(path, dict(payload, **invalid), 422)
+    paid = call("budgets", dict(bill, status="paid", posting=post()), 201)
+    call(path, payload, 409)
+    call(f"budgets/{paid['id']}/void", {"confirmed_amount":10000})
+    call(path, dict(payload, amount="40.1234"), 201)
+    assert call("accounts")[0]["balance"] == 40.1234
+    call("transactions", {"account_id": account["id"], "transaction_type":"inflow", "amount": 10,
+                         "category":"Sales", "transaction_date":str(business_today())}, 201)
+    assert call("accounts")[0]["balance"] == 50.1234
+    fields = {k: account[k] for k in ("name", "account_type", "opening_date", "opening_balance")}
+    call(f"accounts/{account['id']}", dict(fields, is_active=False), method="PUT")
+    call(path, dict(payload, expected_balance="50.1234", key=str(uuid4())), 422)
+
+
+def test_balance_adjustment_requires_writable_account_in_own_workspace(workspace_client):
+    from uuid import uuid4
+    from app.core.dates import business_today
+
+    client, factory = workspace_client
+    owner, org, _ = register(client, "first@example.com", "First")
+    other, other_org, uid = register(client, "next@example.com", "Other")
+    base = f"/api/v1/workspaces/{org}/accounts"
+    account = client.post(base, headers=owner, json={"name":"Cash", "opening_balance": 100,
+        "account_type":"cash", "opening_date":str(business_today())}).json()
+    path = f"{base}/{account['id']}/adjustments"
+    payload = {"mode":"add", "amount":12, "expected_balance":100, "key":str(uuid4())}
+    assert client.post(path, json=payload).status_code == 401
+    assert client.post(path, headers=other, json=payload).status_code == 404
+    assert client.post(f"/api/v1/workspaces/{other_org}/accounts/{account['id']}/adjustments",
+                       headers=other, json=payload).status_code == 404
+    with factory() as db:
+        db.add(Membership(user_id=uid, organization_id=org, role=MembershipRole.VIEWER))
+        db.commit()
+    assert client.post(path, headers=other, json=payload).status_code == 403
+    assert client.get(base, headers=owner).json()[0]["balance"] == 100

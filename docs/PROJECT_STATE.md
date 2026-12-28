@@ -5,6 +5,21 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Current balance checkpoint
+
+Branch `feature/current-balance-adjustments` follows `cf90959`. Alembic
+remains at `f63d128bd7a0`. No hosted database changes are required.
+
+- Adjustments use the existing transaction ledger. The reserved posting key
+  prefix `adj:` followed by 32 UUID digits distinguishes corrections from
+  settlement UUIDs and ordinary entries. Display names never determine type.
+- Before saving, the API locks the selected account and its current postings,
+  checks the expected balance, and records only the difference. A stale
+  balance or reused key cannot silently apply a second change.
+- Cash accounts, forecasts and risk calculations include corrections. Income,
+  spending charts, budget reports and suggested categories exclude them.
+  The before and after amounts and optional reason stay in the ledger.
+
 ## Custom categories checkpoint
 
 Branch `feature/custom-categories` builds on Iteration 4 commit `d222d02`.

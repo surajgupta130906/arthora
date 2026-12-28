@@ -2,6 +2,7 @@
 from datetime import date
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ConfigDict, model_validator
@@ -16,9 +17,9 @@ from app.modules.workspace.categories import router as categories_router
 from app.modules.workspace.settlements import Posting, apply_record
 from app.modules.auth.dependencies import workspace_member, writable_workspace
 from app.modules.organizations.models import Membership
-from app.modules.finance.models import FinancialAccount, Transaction, ExpectedPayment
+from app.modules.finance.models import ADJUSTMENT_PREFIX, FinancialAccount, Transaction, ExpectedPayment
 from app.modules.budgets.models import BudgetItem
-from app.modules.finance.service import account_positions, active_transactions, get_account_balances
+from app.modules.finance.service import account_positions, active_transactions, get_account_balances, locked_balance
 from app.modules.forecasting.schemas import MultipleDelayScenarioRequest
 
 router = APIRouter(prefix="/api/v1/workspaces/{org_id}", tags=["Workspace records"])
@@ -98,6 +99,8 @@ class BudgetInput(ScheduledInput):
 def serialize(record):
     data = {col.key: getattr(record, col.key) for col in inspect(type(record)).column_attrs
             if col.key != "posting_key"}
+    if isinstance(record, Transaction):
+        data["is_adjustment"] = record.is_adjustment
     if isinstance(record, BudgetItem) and record.status == "cancelled" and record.settled_amount > 0:
         data["status"] = "voided"
     if isinstance(record, (BudgetItem, ExpectedPayment)):
@@ -143,9 +146,9 @@ def install_records(path: str, model, schema):
     def list_records(org_id: int, member: Membership = Depends(workspace_member),
                      db: Session = Depends(get_db)):
         if model is FinancialAccount:
-            return [{**serialize(account), "balance": balance}
+            return [{**serialize(account), "balance": balance, "balance_exact": format(balance, "f")}
                     for account, balance in account_positions(db, org_id)]
-        query = (active_transactions(org_id) if model is Transaction else
+        query = (active_transactions(org_id, include_adjustments=True) if model is Transaction else
                  select(model).where(model.organization_id == org_id))
         records = db.scalars(query.order_by(model.id)).all()
         return [serialize(record) for record in records]
@@ -184,6 +187,58 @@ install_records("accounts", FinancialAccount, AccountInput)
 install_records("transactions", Transaction, TransactionInput)
 install_records("expected-payments", ExpectedPayment, PaymentInput)
 install_records("budgets", BudgetItem, BudgetInput)
+
+
+class BalanceAdjustment(Record):
+    key: UUID
+    mode: Literal["set", "add", "subtract"]
+    amount: Decimal = Field(max_digits=19, decimal_places=4)
+    expected_balance: Decimal = Field(max_digits=28, decimal_places=4)
+    reason: str = Field(default="", max_length=300)
+
+
+@router.post("/accounts/{record_id}/adjustments", status_code=201)
+def adjust_balance(org_id: int, record_id: int, payload: BalanceAdjustment,
+                   member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    account = db.scalar(select(FinancialAccount).where(
+        FinancialAccount.organization_id == org_id, FinancialAccount.id == record_id
+    ).with_for_update())
+    if not account:
+        raise HTTPException(404, "Account not found")
+    today = business_today()
+    if not account.is_active or account.opening_date > today:
+        raise HTTPException(422, "Choose an active account that is already open.")
+    before = locked_balance(db, account, today)
+    if before != payload.expected_balance:
+        raise HTTPException(409, "The balance changed. Check the latest amount before adjusting it.")
+    if payload.mode == "set":
+        change = payload.amount - before
+    else:
+        if payload.amount <= 0:
+            raise HTTPException(422, "Enter a positive amount to add or subtract.")
+        change = payload.amount if payload.mode == "add" else -payload.amount
+    if not change:
+        raise HTTPException(422, "The balance is already at this amount.")
+    if abs(change) >= Decimal("1000000000000000"):
+        raise HTTPException(422, "The change exceeds the maximum posting amount.")
+    after = before + change
+    note = f"₹{before:f} → ₹{after:f}"
+    if payload.reason:
+        note += " · " + payload.reason
+    entry = Transaction(
+        organization_id=org_id, account_id=record_id, transaction_date=today,
+        transaction_type="inflow" if change > 0 else "outflow", amount=abs(change),
+        category="Balance adjustment", description=note,
+        posting_key=ADJUSTMENT_PREFIX + payload.key.hex,
+    )
+    db.add(entry)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "Adjustment already recorded or conflicting. Check the latest balance.") from exc
+    return {"account_id": record_id, "previous_balance": before, "change": change,
+            "balance": after, "transaction_id": entry.id}
 
 
 class VoidBill(Record):

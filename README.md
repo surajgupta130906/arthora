@@ -6,6 +6,19 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Current balance corrections
+
+In **Cash accounts**, choose **Adjust balance** for an active account. Set
+today's balance directly or enter how much to add or subtract. Check the
+preview and save. The opening balance stays unchanged. To correct a mistake,
+record another adjustment. You can review both under **Transactions → Filters
+→ Balance adjustments**.
+
+Use an ordinary transaction for real sales, expenses or fees. Adjustments only
+correct recorded cash. They affect forecasts without increasing reported
+income or spending. The branch `feature/current-balance-adjustments` uses the
+custom-categories database revision without another migration.
+
 ## Custom categories
 
 On `feature/custom-categories`, open **Category** in Transactions or Budgets

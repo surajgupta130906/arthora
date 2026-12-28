@@ -51,7 +51,7 @@ def catalog(db: Session, org_id: int, movement: Movement) -> dict[str, str]:
             WorkspaceCategory.organization_id == org_id, WorkspaceCategory.movement == movement
         ).order_by(WorkspaceCategory.id.desc()),
         select(Transaction.category).where(
-            Transaction.organization_id == org_id, Transaction.transaction_type == movement
+            Transaction.organization_id == org_id, Transaction.transaction_type == movement, ~Transaction.is_adjustment
         ).distinct().order_by(Transaction.category),
     ]
     if movement == "outflow":

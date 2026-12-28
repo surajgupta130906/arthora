@@ -26,6 +26,10 @@ export function recordAmount(r: FinancialRecord) {
 export function recordName(r: FinancialRecord) {
   return String(r.name ?? r.source_name ?? r.category ?? "");
 }
+export function filterValue(record: FinancialRecord, field: string) {
+  return field === "transaction_type" && record.is_adjustment ? "adjustment" : record[field];
+}
+
 export function selectRecords(records: FinancialRecord[], kind: RecordKind, query: Query) {
   const dateKey = dateFields[kind];
   const term = query.search.trim().toLocaleLowerCase("en-IN");
@@ -33,7 +37,7 @@ export function selectRecords(records: FinancialRecord[], kind: RecordKind, quer
   const matching = records.filter(r => {
     const date = String(r[dateKey] ?? "");
     if ((query.from && date < query.from) || (query.until && date > query.until)) return false;
-    if (!filters.every(([key, value]) => String(r[key]) === value)) return false;
+    if (!filters.every(([key, value]) => String(filterValue(r, key)) === value)) return false;
     return !term || [recordName(r), r.description, r.notes, r.category, r.account_name,
       r.source_type, r.priority, r.status, recordAmount(r)]
       .some(value => String(value ?? "").toLocaleLowerCase("en-IN").includes(term));

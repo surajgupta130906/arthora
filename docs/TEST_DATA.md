@@ -299,3 +299,25 @@ Run `node --test tests/*.mjs` from the frontend with Node 24. Run
 4. Check that the expense label is absent from Money received and from a
    different workspace. An imported expense category should also be available
    for a new bill.
+
+## Current balance adjustments
+
+Use a fresh QA workspace. In Cash accounts, adjust the Cash counter account.
+
+| Action | Current balance | Workspace cash | Opening balance |
+|---|---:|---:|---:|
+| Initial | ₹22,000 | ₹70,000 | ₹5,000 |
+| Set balance to ₹20,250 | ₹20,250 | ₹68,250 | ₹5,000 |
+| Add ₹750.50 | ₹21,000.50 | ₹69,000.50 | ₹5,000 |
+| Subtract ₹500.50 | ₹20,500 | ₹68,500 | ₹5,000 |
+| Preview zero and cancel | ₹20,500 | ₹68,500 | ₹5,000 |
+
+Check the following after saving.
+
+- The other account stays at ₹48,000. Cash forecast starts at the updated
+  workspace cash. Spending categories, budget variance and income stay unchanged.
+- In Transactions, filter by Balance adjustments. The three entries include
+  signed differences and any reasons supplied. They have no edit or delete action.
+- Keep the adjustment form open in one tab and post a change for the same account
+  in another. The original form must require a fresh review of the balance.
+- Record a regular expense. It reduces the new balance and appears in spending.

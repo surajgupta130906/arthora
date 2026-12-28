@@ -15,6 +15,7 @@ from sqlalchemy import (
     Index,
     func,
 )
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
@@ -78,6 +79,11 @@ class FinancialAccount(Base):
     )
 
 
+# Settlement keys are canonical UUID strings. A reserved prefix plus a UUID
+# without hyphens fits the same 36-character key and cannot collide with one.
+ADJUSTMENT_PREFIX = "adj:"
+
+
 class Transaction(Base):
 
     __tablename__ = "transactions"
@@ -129,6 +135,16 @@ class Transaction(Base):
     payment_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("expected_payments.id", name="fk_tx_payment_id", ondelete="RESTRICT"))
     posting_key: Mapped[str | None] = mapped_column(String(36))
+
+    @hybrid_property
+    def is_adjustment(self):
+        return (self.posting_key or "").startswith(ADJUSTMENT_PREFIX)
+
+    @is_adjustment.inplace.expression
+    @classmethod
+    def _adjustment_expression(cls):
+        return cls.posting_key.is_not(None) & cls.posting_key.startswith(ADJUSTMENT_PREFIX)
+
 
     transaction_type: Mapped[str] = mapped_column(
         String(20),

@@ -154,3 +154,15 @@
 }
 .cash-breakdown span { color: var(--muted); }
 .cash-breakdown strong { font-weight: 600; }
+
+.adjust-balance, .adjust-balance form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.ledger-actions:has(.adjust-action) { flex-wrap: wrap; justify-content: flex-end; }
+@container (max-width: 780px) {
+  .ledger-row:has(.adjust-action) { flex-wrap: wrap; }
+  .ledger-row .ledger-actions:has(.adjust-action) { flex-basis: 100%; justify-content: flex-start; }
+}
