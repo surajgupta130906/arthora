@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.dates import business_today
+from app.modules.budgets.variance import monthly_variance
 from app.database.session import get_db
 from app.modules.organizations.models import Organization
 
@@ -51,6 +52,11 @@ def get_demo_org(db: Session) -> Organization:
         )
 
     return organization
+
+
+@router.get("/budget-variance")
+def budget_variance(month: str | None = None, db: Session = Depends(get_db)):
+    return monthly_variance(db, get_demo_org(db).id, month)
 
 
 @router.get("/dashboard")

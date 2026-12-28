@@ -111,7 +111,8 @@
 .ws-risk-warning, .ws-alert { border: 1px solid #bd8238; background: rgba(210, 140, 42, .13); }
 .ws-notice { border: 1px solid #418567; background: rgba(34, 160, 95, .12); }
 .ws-chart-full { min-width: 0; }
-.ws-decision-result { border-top: 3px solid var(--accent); }
+.ws-decision-result { border-top: 3px solid var(--accent); grid-template-columns: minmax(0, 1fr); }
+.projection { min-width: 0; overflow: hidden; }
 @media (max-width: 540px) {
   .ws-record-end { margin-left: 0; text-align: left; }
   .shell-profile { max-width: 100px; font-size: 12px; }

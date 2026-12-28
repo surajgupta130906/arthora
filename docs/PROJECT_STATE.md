@@ -5,6 +5,38 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 4 checkpoint
+
+Branch `feature/iteration-4-budget-and-decisions` builds on the navigation
+fix at `fe81bb5`. It uses the same database revision as Iteration 3.
+The December 25 handoff prioritised budget variance, payment order and
+shortage mitigation. The independent product and ML requirements remain in force.
+
+- Both demo and authenticated workspaces support a calendar-month budget report.
+  Budget is the full value of non-cancelled bills due during the month. Spent is
+  active cash outflows dated in that month. Unpaid is the remaining balance
+  on those bills. Category labels ignore case and extra whitespace. The CSV
+  contains all categories even when the screen shows only overruns.
+- Decision Lab considers receipts before bills on the same date, then critical,
+  high, normal and optional priority. Dates come first. Overdue items enter
+  the schedule today. The order shows which bills lack funding.
+- Each option changes the timing of one item. Collection requests split a
+  delayed receipt into amounts needed on successive shortage dates, keeping
+  the rest on the delayed date. No request precedes the planned arrival.
+  Bill alternatives move an eligible optional or normal bill to the first
+  receipt after the shortage, within the chosen 0–30 day extension from
+  the due date. High, critical, overdue and partly paid bills stay fixed.
+- The engine compares up to 12 largest eligible items per strategy. It returns
+  a best tested alternative per strategy only if it reduces the peak or
+  delays an equal peak without increasing a protected bill's unfunded amount.
+  It assumes agreement, no fees and eventual collection. Each option is
+  hypothetical. The user must confirm and enter any real changes separately.
+  Combinations across several bills, contract rules and global optimisation
+  remain future work. This calculation uses schedule rules, separate from ML.
+- Earlier fixes preserve navigation state, reconcile current account balances
+  and let users void a whole linked bill while retaining its original entries.
+  The budget and decision views also refresh after ledger changes.
+
 ## Iteration 3 checkpoint
 
 Branch `feature/iteration-3-settlements` builds on Iteration 2. The earlier
@@ -74,10 +106,10 @@ not establish real-world predictive performance. The holdout also informs
 model selection, so an independent final test set is still needed.
 
 ## Remaining work
-1. Add an audited reversal flow and matching of historical manual transactions.
+1. Extend whole-bill voids with an audit trail, individual corrections and historical matching.
 2. Add series-wide changes, rolling recurrence and horizon-specific summary totals.
-3. Complete budget variance, analytics UI, alerts and downloadable reports.
-4. Implement constrained payment prioritization and mitigation comparisons.
+3. Extend the monthly budget CSV and on-screen flags with report filters, alert delivery and deduplication.
+4. Extend the payment comparisons to combined actions, individually locked dates and explicit approval history.
 5. Add durable model training/version registry, calibration, independent testing,
    scheduled inference, monitoring and representative data validation.
 6. Complete accounting connectors with secure credential handling.

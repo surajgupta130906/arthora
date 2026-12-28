@@ -211,6 +211,11 @@ def seed(api, output_dir, minimal=False):
     assert_amount(scenario["scenario"], "closing_balance", 70000)
     if scenario["scenario"]["first_shortage_date"] != day(8):
         raise RuntimeError("Scenario shortage date does not match expected result")
+    proposal = scenario["planning"]["options"][0]
+    if (proposal["kind"] != "collect" or proposal["event_id"] != pending[CUSTOMERS[0]]
+            or proposal["remaining_gap"] != 0 or proposal["closing_balance"] != 70000
+            or proposal["instalments"] != [{"date": day(8), "amount": 60000}, {"date": day(15), "amount": 30000}]):
+        raise RuntimeError("Unexpected staged payment comparison")
     analytics = api.request("GET", base + "/analytics")
     if not any(a["category"] == "Transport" and a["amount"] == 10000 for a in analytics["anomalies"]):
         raise RuntimeError("Expected transport anomaly missing")

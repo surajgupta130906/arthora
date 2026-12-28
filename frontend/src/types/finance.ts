@@ -57,6 +57,7 @@ export interface BudgetItem {
 }
 
 export interface ForecastEvent {
+  priority?: string | null;
   event_id: number;
   name: string;
   date: string;
@@ -113,6 +114,7 @@ export interface DelayedPayment {
 }
 
 export interface MultipleDelayScenario {
+  planning?: PaymentPlan;
   delayed_payments: DelayedPayment[];
   total_delayed_amount: Money;
   baseline: Forecast;
@@ -150,4 +152,36 @@ export interface Intelligence {
     simulations: number;
     assumption: string;
   };
+}
+
+export interface BudgetAmounts {
+  budget: Money;
+  spent: Money;
+  outstanding: Money;
+  variance: Money;
+}
+
+export interface MonthlyBudget extends BudgetAmounts {
+  month: string;
+  as_of: string;
+  categories: (BudgetAmounts & { category: string })[];
+}
+
+export interface PaymentPlan {
+  extension_days: number;
+  truncated: boolean;
+  options: {
+    kind: "collect" | "optional" | "negotiate";
+    name: string;
+    amount: Money;
+    event_id: number;
+    instalments: { date: string; amount: Money }[];
+    from_date: string;
+    to_date: string;
+    remaining_gap: Money;
+    gap_reduction: Money;
+    first_shortage_date: string | null;
+    affected: AffectedObligation[];
+    closing_balance: Money;
+  }[];
 }

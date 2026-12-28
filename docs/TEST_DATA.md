@@ -124,16 +124,16 @@ after running either simulation.
 The reference CSVs for accounts, payments and budgets are for inspection/manual
 entry. Only transactions have a CSV import endpoint in this iteration.
 
-## Planned functionality acceptance tests
+## Product acceptance tests
 
-These are future test cases. Some cannot be run through the current UI until
+These checks include future work. Some cannot be run through the current UI until
 the relevant feature is implemented. Keep this dataset for regression testing
 and make a fresh QA workspace for each destructive or incompatible scenario.
 
 | Planned feature | Acceptance test |
 | --- | --- |
 | Horizon-aware forecasts | For explicit scheduled occurrences only, D+7 balance 1,20,000, D+30 balance 50,000, D+60 balance 70,000. Recalculate when generated recurrence is enabled. |
-| Budget variance | Plan transport at 10,000 for the same period as the 17,000 actual transport expense. Expected overspend 7,000 (70%). Define the budget period when implementing. |
+| Budget variance | Plan transport at 10,000 for the same period as the 17,000 actual transport expense. Expected overspend 7,000 (70%). Use one calendar month for both amounts. |
 | Multi-step mitigation | With the double delay, shortage reaches 90,000. Priority logic must attempt to protect wages and other critical obligations, explain the proposed changes and respect locked due dates. A separately modeled cash injection of 90,000 before D+8 would cover this schedule. Simulations must not silently change records. |
 | Overdue and partial payments | Add a pending 12,000 receipt due D-5 and issue date D-20. Test overdue labeling, partial payment handling and risk estimates. |
 | ML data pipeline | The 72 settled invoices have repeated customer IDs, differing delay rates and issued/due/actual dates. Verify time-separated features, training and holdout metrics, independent evaluation, persisted model versions, unseen-customer fallback and monitoring. Synthetic metrics are test evidence only. |
@@ -254,3 +254,34 @@ Run these checks in one browser tab with a fresh QA workspace.
 Section state lives in memory. Reloading the page, leaving the workspace for
 home, changing business or signing out clears unsaved work. Use **Save** to
 keep a record beyond the current visit.
+
+## Iteration 4
+
+Use a fresh QA workspace. D is the day the workspace was seeded.
+
+1. Under **Budgets & bills**, choose a month and expand **Category breakdown**.
+   Create a ₹10,000 planned bill for a unique category due today. Record a
+   ₹17,000 outflow in the same category today. The category shows ₹7,000
+   over budget (70%) and ₹10,000 unpaid. A manual transaction does not settle
+   a bill. Delete the manual outflow before testing **Pay**. Pay ₹4,000
+   toward this bill and check ₹4,000 spent, ₹6,000 unpaid and ₹6,000 below
+   budget. Void the bill. Both linked entries should disappear from the report.
+2. Download the CSV. Compare the totals with the monthly cards. The export
+   includes every category even if the overrun filter is active. Select
+   another month, leave the section and return. The month should persist.
+3. In a fresh workspace delay Ganga Retail by 15 days. Staff wages first
+   fall short on D+8. Peak shortage is ₹60,000. Collecting ₹60,000 by D+8
+   would cover the shortfall, leaving ₹40,000 on D+20.
+4. Also delay Magadh Traders by 15 days. Expect a ₹90,000 peak shortage.
+   The staged request for Ganga Retail is ₹60,000 on D+8 and ₹30,000 on
+   D+15, with ₹10,000 still arriving on D+20. Projected closing cash stays
+   ₹70,000. The actual ledger, open invoices and due dates must be unchanged.
+5. For a separate test, use ₹50,000 opening cash, a ₹30,000 receipt on D+1
+   and three bills on D+3. Use ₹50,000 critical wages, ₹5,000 normal stock
+   and ₹10,000 optional ads. Delay the receipt by six days. With seven days
+   allowed, the ₹15,000 peak drops to ₹5,000 by moving ads or ₹10,000 by
+   moving stock. Each option stands alone. With **Keep all dates fixed**
+   only the early receipt option should remain.
+
+Run `node --test tests/*.mjs` from the frontend with Node 24. Run
+`python -m pytest -q` from the backend with the virtual environment active.

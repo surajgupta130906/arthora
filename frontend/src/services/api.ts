@@ -46,12 +46,12 @@ export const financeApi = {
     ).data,
 
   simulateDelays: async (
-    delays: PaymentDelay[]
+    delays: PaymentDelay[], max_extension_days = 7
   ) =>
     (
       await api.post<MultipleDelayScenario>(
         "/simulate-delays",
-        { delays }
+        { delays, max_extension_days }
       )
     ).data,
 };

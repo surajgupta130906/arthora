@@ -27,6 +27,7 @@ class PaymentDelay(BaseModel):
 
 class MultipleDelayScenarioRequest(BaseModel):
 
+    max_extension_days: int = Field(default=7, ge=0, le=30, strict=True)
     delays: list[PaymentDelay] = Field(
         min_length=1,
         max_length=100

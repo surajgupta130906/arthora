@@ -1,5 +1,7 @@
 import { expenseQuery, type Query } from "../lib/recordQuery";
 import { useSectionNavigation } from "./useSectionNavigation";
+import BudgetReview from "./BudgetReview";
+import { ExtensionLimit, PaymentPlan } from "./PaymentPlan";
 import RecordList from "./RecordList";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import axios from "axios";
@@ -398,6 +400,7 @@ function Records({ preset, token, orgId, kind, revision, onChange, onNavigate }:
           <button type="button" className="ws-secondary" onClick={() => setShowForm(false)}>Cancel</button></div>
       </form>
     </section>}
+    {isBill && <BudgetReview token={token} orgId={orgId} revision={revision}/>}
     {loading ? <p>Loading…</p> : !records.length ? <p className="ws-help">No records yet. Add your first {title} above.</p> :
       <RecordList key={preset?.version} preset={preset?.query} kind={kind} records={kind === "transactions" ? records.map(r => ({
         ...r, account_name: accounts.find(a => a.id === r.account_id)?.name ?? null,
@@ -492,6 +495,7 @@ function Decision({ token, orgId, revision, onNavigate, dark }: {
   const [loadedRevision, setLoadedRevision] = useState(-1);
   const [retry, setRetry] = useState(0);
   const [delays, setDelays] = useState<Record<number, number>>({});
+  const [extension, setExtension] = useState(7);
   const [requested, setRequested] = useState<PaymentDelay[] | null>(null);
   const [comparison, setComparison] = useState<{ result: MultipleDelayScenario; revision: number } | null>(null);
   const [error, setError] = useState("");
@@ -520,14 +524,14 @@ function Decision({ token, orgId, revision, onNavigate, dark }: {
     if (loading || !requested?.length) return;
     let active = true;
     workspaceClient(token).post<MultipleDelayScenario>(
-      `/workspaces/${orgId}/simulate-delays`, { delays: requested }
+      `/workspaces/${orgId}/simulate-delays`, { delays: requested, max_extension_days: extension }
     ).then(({ data }) => {
       if (active) setComparison({ result: data, revision });
     }).catch(e => {
       if (active) { setComparison(null); setRequested(null); setError(errorMessage(e)); }
     });
     return () => { active = false; };
-  }, [token, orgId, revision, requested, loading]);
+  }, [token, orgId, revision, requested, loading, extension]);
 
   function changeDelays(next: Record<number, number>) {
     setDelays(next); setRequested(null); setComparison(null);
@@ -556,11 +560,12 @@ function Decision({ token, orgId, revision, onNavigate, dark }: {
           <label>Delay (days)<input type="number" min={0} max={90} step={1} value={delays[Number(p.id)] ?? 0}
             onChange={e => changeDelays({ ...delays, [Number(p.id)]: Math.max(0, Math.min(90, Math.trunc(Number(e.target.value)) || 0)) })}/></label>
         </div>)}
+      <ExtensionLimit value={extension} onChange={days => { setExtension(days); changeDelays(delays); }}/>
       {requested?.length === 0 && <p role="status">The selected payments are no longer pending. Choose another payment.</p>}
       {error && <div className="ws-alert" role="alert">{error}</div>}
       <div className="ws-actions"><button className="ws-primary" disabled={loading || busy || !payments.length} onClick={simulate}>
         <FlaskConical size={16}/> {busy && !loading ? "Calculating…" : "Compare cash impact"}</button>
-        <button className="ws-secondary" onClick={() => changeDelays({})}>Reset</button></div>
+        <button className="ws-secondary" onClick={() => { setExtension(7); changeDelays({}); }}>Reset</button></div>
     </section>
     {!!requested?.length && result && <section className="panel ws-card ws-decision-result"
       style={{ visibility: comparison.revision === revision ? "visible" : "hidden" }}>
@@ -583,6 +588,7 @@ function Decision({ token, orgId, revision, onNavigate, dark }: {
           <b>{currency(b.unfunded_amount)} unfunded</b></div>) : <p className="ws-help">No additional bills became unfunded.</p>}
       <p className="ws-help"><CircleHelp size={15}/> Review affected bills and discuss any date changes with suppliers before acting.</p>
     </section>}
+    {comparison?.revision === revision && !!requested?.length && <PaymentPlan result={comparison.result}/>}
   </>;
 }
 

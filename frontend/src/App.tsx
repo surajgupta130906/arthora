@@ -1,5 +1,7 @@
 import { expenseQuery } from "./lib/recordQuery";
 import { useSectionNavigation } from "./components/useSectionNavigation";
+import BudgetReview from "./components/BudgetReview";
+import { ExtensionLimit, PaymentPlan } from "./components/PaymentPlan";
 import RecordList from "./components/RecordList";
 import { useEffect, useState } from "react";
 
@@ -95,6 +97,7 @@ export default function App() {
 
   const [scenario, setScenario] =
   useState<MultipleDelayScenario | null>(null);
+  const [extension, setExtension] = useState(7);
   const [simulating, setSimulating] = useState(false);
   const [scenarioError, setScenarioError] = useState("");
 
@@ -175,7 +178,7 @@ export default function App() {
 
   try {
     const result = await financeApi.simulateDelays(
-      adjustments
+      adjustments, extension
     );
 
     setScenario(result);
@@ -515,6 +518,7 @@ export default function App() {
                     />
                   </div>
 
+                  <BudgetReview/>
                   <RecordList kind="budgets" records={workspace.budgets.map(b => ({ ...b }))}/>
                 </>
               )}
@@ -626,9 +630,10 @@ export default function App() {
                         </article>
                       );
                     })}
+                    <ExtensionLimit value={extension} disabled={simulating} onChange={days => { setExtension(days); setScenario(null); }}/>
                     <div className="scenario-actions">
                       <button className="primary-button" onClick={runSimulation} disabled={simulating || !workspace.payments.some(p => p.status === "pending")}><FlaskConical size={18}/>{simulating ? "Calculating impact..." : "See business impact"}</button>
-                      <button className="text-button" disabled={simulating} onClick={() => { setDelays({}); setScenario(null); setScenarioError(""); }}><RefreshCw size={16}/>Reset all delays</button>
+                      <button className="text-button" disabled={simulating} onClick={() => { setExtension(7); setDelays({}); setScenario(null); setScenarioError(""); }}><RefreshCw size={16}/>Reset all delays</button>
                     </div>
                     {scenarioError && <p className="negative" role="alert">{scenarioError}</p>}
                   </section>
@@ -658,7 +663,7 @@ export default function App() {
                         <h2>Expenses that may be affected</h2>
                         {scenario.scenario.affected_obligations.length === 0 ? <p className="positive">No scheduled expenses are identified as short of funds.</p> : scenario.scenario.affected_obligations.map(item => <div className="affected-expense" key={item.event_id}><div className="range-heading"><strong>{item.name}</strong><strong className="negative">{currency(item.unfunded_amount)} short</strong></div><p className="muted">Due: {formatDate(item.date)} · Priority: {item.priority}</p><p>Of the {currency(item.amount)} needed, {currency(item.unfunded_amount)} may not be covered on its scheduled date.</p></div>)}
                       </section>
-                      <section className="panel"><h2>What you could do next</h2><div className="action-suggestions">{scenario.has_shortage ? <><p>Follow up with customers about earlier or partial payments.</p><p>Review flexible expenses and protect essential payments such as salaries and rent.</p><p>Check available funds before committing to further spending.</p></> : <p>Keep money available for unexpected expenses and monitor upcoming payments.</p>}</div><p className="disclaimer">General planning suggestions only. No alternative plan has been calculated or applied automatically.</p></section>
+                      <PaymentPlan result={scenario}/>
                     </>
                   )}
                   <p className="disclaimer">Hypothetical simulation using fictional data. Actual records remain unchanged. All delayed payments are assumed to eventually arrive, and same-day receipts precede expenses. Delays are selected manually, not predicted by machine learning.</p>

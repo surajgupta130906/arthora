@@ -415,3 +415,100 @@ def test_budget_and_receipt_reconcile_after_schedule_and_ledger_changes(payment_
     scenario = call("simulate-delays", {"delays":[{"payment_id":invoice["id"],"delay_days":7}]})
     assert scenario["total_delayed_amount"] == 9000
     assert scenario["scenario"]["closing_balance"] == 84000
+
+
+def test_monthly_comparison_tracks_ledger_dates_void_and_unbudgeted(payment_case):
+    from datetime import timedelta
+    from app.core.dates import business_today
+    call, bill, post = payment_case
+    today = business_today()
+    last = today.replace(day=1) - timedelta(days=1)
+    path = "budget-variance"
+    assert call(path)["categories"] == []
+    call(path + "?month=2026-13", status=422)
+    call(path + "?month=2026-1", status=422)
+    item = call("budgets", dict(bill, status="paid", posting=post(4000), due_date=str(today)), 201)
+    call("budgets", dict(bill, status="cancelled", due_date=str(today)), 201)
+    call("budgets", dict(bill, status="paid", already_recorded=True, due_date=str(last)), 201)
+    tx = {"transaction_type":"outflow", "transaction_date":str(today), "category":" rEnT ",
+          "amount":6500.25, "account_id":post()["account_id"]}
+    call("transactions", tx, 201)
+    call("transactions", dict(tx, category="Fuel", amount=500), 201)
+    call("transactions", dict(tx, transaction_type="inflow", amount=20000), 201)
+    report = call(path)
+    assert report["budget"] == 10000 and report["spent"] == 11000.25
+    assert report["outstanding"] == 6000 and report["variance"] == -1000.25
+    assert report["categories"] == [
+        {"category":"Rent","budget":10000,"spent":10500.25,"variance":-500.25,"outstanding":6000},
+        {"category":"Fuel","budget":0,"spent":500,"variance":-500,"outstanding":0},
+    ]
+    previous = call(path + "?month=" + last.isoformat()[:7])
+    assert previous["budget"] == 10000 and previous["spent"] == previous["outstanding"] == 0
+    call(f"budgets/{item['id']}/void", {"confirmed_amount":4000})
+    report = call(path)
+    assert report["spent"] == 7000.25 and report["budget"] == report["outstanding"] == 0
+
+
+def test_budget_month_is_workspace_scoped_and_demo_isolated(workspace_client):
+    from app.core.dates import business_today
+    from app.modules.demo.service import seed_demo
+    client, factory = workspace_client
+    with factory() as db:
+        seed_demo(db)
+        db.commit()
+    a, org, _ = register(client, "budget-a@example.com", "First")
+    b, other, _ = register(client, "budget-b@example.com", "Second")
+    path = f"/api/v1/workspaces/{org}/"
+    bill = {"name":"Delivery", "category":"Private category", "planned_amount":200,
+            "due_date":str(business_today())}
+    assert client.post(path + "budgets", headers=a, json=bill).status_code == 201
+    assert client.get(path + "budget-variance", headers=b).status_code in (403, 404)
+    assert client.get(f"/api/v1/workspaces/{other}/budget-variance", headers=b).json()["budget"] == 0
+    demo = client.get("/api/v1/demo/budget-variance")
+    assert demo.status_code == 200 and "Private category" not in demo.text
+    assert client.get(path + "budget-variance", headers=a).json()["budget"] == 200
+
+
+def test_alternative_schedules_keep_cash_and_dates_unchanged(payment_case):
+    from app.core.dates import business_today
+    from datetime import timedelta
+    call, bill, post = payment_case
+    day = lambda n: str(business_today() + timedelta(days=n))
+    call("budgets", dict(bill, name="Wages", priority="critical", planned_amount=50000), 201)
+    call("budgets", dict(bill, name="Posters", priority="optional"), 201)
+    call("budgets", dict(bill, name="Stock", priority="normal", planned_amount=5000), 201)
+    invoice = call("expected-payments", {"source_name":"ABC", "amount":30000, "source_type":"invoice",
+                   "due_date":day(1), "expected_date":day(1)}, 201)
+    before = [call(path) for path in ("summary","budgets","expected-payments","transactions")]
+    request = {"delays":[{"payment_id":invoice["id"], "delay_days":6}]}
+    result = call("simulate-delays", request)
+    assert result["scenario"]["maximum_funding_gap"] == 15000
+    assert [e["name"] for e in result["scenario"]["timeline"][:3]] == ["Wages","Stock","Posters"]
+    options = result["planning"]["options"]
+    assert [o["kind"] for o in options] == ["collect", "optional", "negotiate"]
+    assert [o["remaining_gap"] for o in options] == [0, 5000, 10000]
+    assert all(o["closing_balance"] == 15000 for o in options)
+    assert options[0]["amount"] == 15000 and options[0]["to_date"] == day(3)
+    assert options[1]["to_date"] == day(7)
+    assert options[1]["affected"][0]["name"] == "Stock"
+    for limit in [0, 3]:
+        fixed = call("simulate-delays", dict(request, max_extension_days=limit))
+        assert fixed["planning"]["options"] == options[:1]
+    call("simulate-delays", dict(request, max_extension_days=31), 422)
+    assert before == [call(path) for path in ("summary","budgets","expected-payments","transactions")]
+
+
+def test_locked_bills_not_suggested_for_rescheduling(payment_case):
+    from app.core.dates import business_today
+    from datetime import timedelta
+    call, bill, post = payment_case
+    today = business_today()
+    call("budgets", dict(bill, name="Part paid", status="paid", priority="optional",
+                         planned_amount=60000, posting=post(1000)), 201)
+    call("budgets", dict(bill, name="Overdue", due_date=str(today - timedelta(days=1))), 201)
+    call("budgets", dict(bill, name="Protected", priority="high"), 201)
+    payment = call("expected-payments", {"source_name":"ABC", "amount":50000, "source_type":"invoice",
+                   "due_date":str(today), "expected_date":str(today)}, 201)
+    result = call("simulate-delays", {"delays":[{"payment_id":payment["id"], "delay_days":5}]})
+    assert result["scenario"]["maximum_funding_gap"] == 30000
+    assert [o["kind"] for o in result["planning"]["options"]] == ["collect"]

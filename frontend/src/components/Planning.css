@@ -1,0 +1,20 @@
+.budget-review, .payment-plan { min-width: 0; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.plan-head, .extension-limit { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.plan-head { justify-content: space-between; }
+.plan-head > * { min-width: 0; }
+.budget-review input, .extension-limit select {
+  background: var(--elevated); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 9px; max-width: 100%; min-height: 42px;
+}
+.extension-limit { font-size: 14px; padding-block: 10px; }
+.plan-details summary { cursor: pointer; font-size: 14px; font-weight: 600; padding-block: 10px; }
+.budget-line, .plan-bill { padding: 14px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.budget-track { margin: 10px 0 6px; height: 6px; background: var(--border); border-radius: 8px; overflow: hidden; }
+.budget-track > div { height: 100%; border-radius: inherit; }
+.budget-line small, .plan-bill small, .plan-options small { color: var(--muted); font-size: 13px; display: block; margin-top: 4px; }
+.plan-bill > div:last-child { text-align: right; }
+.plan-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px,100%),1fr)); gap: 14px; }
+.plan-options article { background: var(--elevated); padding: 16px; border: 1px solid var(--border); border-radius: 12px; display: grid; gap: 12px; align-content: start; }
+.plan-options h3 { font-size: 16px; }
+.plan-options p { font-size: 14px; line-height: 1.55; }
+.plan-options div strong { font-size: 22px; }

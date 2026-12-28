@@ -6,6 +6,20 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Iteration 4 · Budget review and payment decisions
+
+On `feature/iteration-4-budget-and-decisions`, open **Budgets & bills** for a
+monthly budget comparison, category alerts and a CSV report. In **Decision Lab**,
+choose one or more customer delays and a maximum bill extension, then compare
+cash impact. Arthora ranks same-day bills by priority and previews individual
+changes to payment timing. The previews do not write to your accounts.
+
+Both features are available in the fictional demo and signed-in workspace.
+The branch includes the earlier settlement, void, balance and navigation fixes.
+It uses the Iteration 3 schema at `a31c9572b4de`. Restart both the API and
+frontend after switching. See [test scenarios](docs/TEST_DATA.md#iteration-4)
+for a reproducible comparison. The hosted preview remains separate.
+
 ## Local development
 
 Create a Python 3.12 virtual environment and install `backend/requirements.txt`.
@@ -23,14 +37,9 @@ Run `python train_delay_model.py` from `backend` to evaluate the synthetic
 payment dataset. Artifacts are ignored by Git. Treat model files as trusted
 local artifacts only.
 
-## Earlier preview notes
+## Production preview
 
-## Development Status
-
-🚧 **Active Development — v0.1.0 Preview**
-
-Arthora is a working capital and cash flow intelligence platform designed to help small and medium-sized businesses anticipate financial shortages, evaluate payment delays and make informed financial decisions.
-
-The current release demonstrates cash flow forecasting, budget visualization and multiple-payment delay simulations using fictional business data.
-
-Upcoming releases will introduce enhanced user interfaces, business workspace management, secure authentication, historical data analysis and predictive financial intelligence.
+The earlier v0.1 preview demonstrates cash forecasting and customer delay
+scenarios with fictional records. Development features listed above require
+the corresponding branch. Production deployment and live database changes
+are a separate release step.

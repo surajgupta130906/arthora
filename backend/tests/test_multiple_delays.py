@@ -124,3 +124,26 @@ def test_invalid_delays(demo_events, delays):
             demo_events,
             delays
         )
+
+
+def test_staged_collection_preserves_receipt_and_only_requests_incremental_gaps():
+    from app.modules.forecasting.mitigation import alternatives
+    today = date(2026, 12, 28)
+    def event(key, day, amount, kind, priority="normal"):
+        return FinancialEvent(key, str(key), today + timedelta(days=day), Decimal(amount), kind, priority)
+    schedule = [
+        event(1, 5, 100000, "inflow"), event(2, 12, 80000, "inflow"),
+        event(-1, 3, 50000, "outflow", "critical"), event(-2, 8, 80000, "outflow", "critical"),
+        event(-3, 15, 10000, "outflow", "high"), event(-4, 15, 20000, "outflow", "high"),
+    ]
+    opening = Decimal(70000)
+    result = simulate_multiple_payment_delays(opening, schedule, {1:15, 2:15})
+    plan = alternatives(opening, schedule, result, 7)
+    assert len(plan["options"]) == 1
+    option = plan["options"][0]
+    assert option["instalments"] == [
+        {"date": today + timedelta(days=8), "amount": 60000},
+        {"date": today + timedelta(days=15), "amount": 30000},
+    ]
+    assert option["remaining_gap"] == 0 and option["closing_balance"] == result["baseline"]["closing_balance"]
+    assert alternatives(opening, schedule, simulate_multiple_payment_delays(opening, schedule, {}), 7)["options"] == []

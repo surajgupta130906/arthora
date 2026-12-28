@@ -20,6 +20,7 @@ from app.modules.forecasting.engine import (
     simulate_multiple_payment_delays,
 )
 
+from app.modules.forecasting.mitigation import alternatives
 from app.modules.forecasting.schemas import (
     DelayScenarioRequest,
     MultipleDelayScenarioRequest,
@@ -82,6 +83,7 @@ def build_forecast_events(
                 amount=item.remaining_amount,
                 event_type="outflow",
                 priority=item.priority,
+                can_reschedule=item.settled_amount == 0 and item.due_date >= today,
             )
         )
 
@@ -118,6 +120,8 @@ def run_delay_scenario(
             request.delay_days
         )
 
+    except OverflowError as error:
+        raise HTTPException(422, "Revised payment date is outside the supported calendar.") from error
     except ValueError as error:
 
         raise HTTPException(
@@ -149,9 +153,12 @@ def run_multiple_delay_scenario(
             events,
             delays
         )
+        result["planning"] = alternatives(opening_balance, events, result, request.max_extension_days)
         result["baseline"]["as_of"] = result["scenario"]["as_of"] = business_today()
         return result
 
+    except OverflowError as error:
+        raise HTTPException(422, "Revised payment date is outside the supported calendar.") from error
     except ValueError as error:
 
         raise HTTPException(

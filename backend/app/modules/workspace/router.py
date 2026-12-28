@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.dates import business_today
+from app.modules.budgets.variance import monthly_variance
 from app.database.session import get_db
 from app.modules.workspace.settlements import Posting, apply_record
 from app.modules.auth.dependencies import workspace_member, writable_workspace
@@ -218,6 +219,12 @@ def summary(org_id: int, member: Membership = Depends(workspace_member), db: Ses
     from app.modules.finance.service import get_dashboard
     from app.modules.forecasting.router import run_forecast
     return {"dashboard": get_dashboard(db, org_id), "forecast": run_forecast(db, org_id)}
+
+
+@router.get("/budget-variance")
+def budget_variance(org_id: int, month: str | None = None,
+                    member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):
+    return monthly_variance(db, org_id, month)
 
 
 @router.get("/dashboard")

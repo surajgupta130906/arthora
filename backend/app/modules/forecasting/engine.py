@@ -5,6 +5,9 @@ from typing import Literal
 
 
 
+PRIORITY = {"critical": 0, "high": 1, "normal": 2, "optional": 3}
+
+
 @dataclass(frozen=True)
 class FinancialEvent:
 
@@ -14,6 +17,7 @@ class FinancialEvent:
     amount: Decimal
     event_type: Literal["inflow", "outflow"]
     priority: str = "normal"
+    can_reschedule: bool = False
 
     def __post_init__(self):
         if not self.amount.is_finite() or self.amount <= 0:
@@ -32,7 +36,7 @@ def calculate_forecast(
         events,
         key=lambda event: (
             event.event_date,
-            0 if event.event_type == "inflow" else 1,
+            -1 if event.event_type == "inflow" else PRIORITY.get(event.priority, 2),
             event.event_id
         )
     )
@@ -95,6 +99,7 @@ def calculate_forecast(
             "name": event.name,
             "date": event.event_date,
             "type": event.event_type,
+            "priority": event.priority if event.event_type == "outflow" else None,
             "amount": event.amount,
             "previous_balance": previous_balance,
             "projected_balance": balance,
