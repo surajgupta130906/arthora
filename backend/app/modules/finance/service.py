@@ -25,16 +25,21 @@ def get_accounts(db: Session, org_id: int):
     ).all()
 
 
-def get_transactions(db: Session, org_id: int):
+def active_transactions(org_id: int):
+    """Voiding a bill cancels its linked outflows, retaining the original rows."""
+    voided = select(BudgetItem.id).where(
+        BudgetItem.organization_id == org_id,
+        BudgetItem.id == Transaction.budget_id,
+        BudgetItem.status == "cancelled",
+        BudgetItem.settled_amount > 0,
+    ).exists()
+    return select(Transaction).where(Transaction.organization_id == org_id, ~voided)
 
-    return db.scalars(
-        select(Transaction)
-        .where(Transaction.organization_id == org_id)
-        .order_by(
-            Transaction.transaction_date.desc(),
-            Transaction.id.desc()
-        )
-    ).all()
+
+def get_transactions(db: Session, org_id: int):
+    return db.scalars(active_transactions(org_id).order_by(
+        Transaction.transaction_date.desc(), Transaction.id.desc()
+    )).all()
 
 
 def get_expected_payments(db: Session, org_id: int):

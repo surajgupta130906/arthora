@@ -234,12 +234,36 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
     } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
   }
   async function remove(record: FinancialRecord) {
-    if (!window.confirm("Delete this record?")) return;
+    const historical = isBill && record.status === "paid" && !Number(record.settled_amount);
+    const message = historical
+      ? "This bill has no linked payment. Deleting it will leave separately entered expenses and chart totals unchanged. Delete only the bill?"
+      : "Delete this record?";
+    if (!window.confirm(message)) return;
     setError(""); setBusy(true);
     try {
       await workspaceClient(token).delete(`/workspaces/${orgId}/${kind}/${record.id}`);
       setNotice("Record deleted."); setVersion(n => n+1); onChange();
     } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+  }
+  async function voidBill(record: FinancialRecord) {
+    const amount = currency(String(record.settled_amount));
+    const outstanding = Number(record.remaining_amount);
+    const message = [
+      `Void “${record.name}” and reverse all ${amount} of linked expenses?`,
+      outstanding > 0 ? `The unpaid ${currency(outstanding)} will also be cancelled.` : "",
+      "This corrects the books only. It does not issue a bank refund. The original entries will remain on file. This cannot be undone.",
+    ].filter(Boolean).join("\n\n");
+    if (!window.confirm(message)) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await workspaceClient(token).post(`/workspaces/${orgId}/budgets/${record.id}/void`, {
+        confirmed_amount: record.settled_amount,
+      });
+      setShowForm(false); setEditing(null);
+      setNotice(`Bill voided. ${amount} in linked expenses reversed.`);
+      setVersion(n => n + 1); onChange();
+    } catch (err) { setError(errorMessage(err)); }
+    finally { setBusy(false); window.scrollTo(0, 0); }
   }
   async function importCsv(file: File) {
     if (file.size > 1_000_000) { setError("CSV must be under 1 MB."); return; }
@@ -356,10 +380,12 @@ function Records({ preset, token, orgId, kind, accounts, onChange, onNavigate }:
       })) : records} actions={r => {
         if (r.payment_id || r.budget_id) return <span className="ws-help">Linked transaction</span>;
         const linked = Number(r.settled_amount) > 0;
-        if (linked && r.status === finalStatus) return <span className="ws-help">Settled</span>;
+        if (isBill && r.status === "voided") return <span className="ws-help">Payment reversed</span>;
+        if (!isBill && linked && r.status === finalStatus) return <span className="ws-help">Settled</span>;
         const payable = (isBill && r.status === "planned") || (isReceipt && r.status === "pending");
         return <>
           {payable && <button className="ws-chip" disabled={busy} onClick={() => open(r, true)}>{isBill ? "Pay" : "Receive"}</button>}
+          {isBill && linked && <button className="ws-link" disabled={busy} onClick={() => voidBill(r)}>Void bill</button>}
           {!linked && <>
             <button className="ws-link" disabled={busy} onClick={() => open(r)}>Edit</button>
             <button className="ws-link" disabled={busy} onClick={() => remove(r)}>Delete</button>

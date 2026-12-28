@@ -16,6 +16,7 @@ from app.modules.auth.dependencies import workspace_member, writable_workspace
 from app.modules.organizations.models import Membership
 from app.modules.finance.models import FinancialAccount, Transaction, ExpectedPayment
 from app.modules.budgets.models import BudgetItem
+from app.modules.finance.service import active_transactions
 from app.modules.forecasting.schemas import MultipleDelayScenarioRequest
 
 router = APIRouter(prefix="/api/v1/workspaces/{org_id}", tags=["Workspace records"])
@@ -94,6 +95,8 @@ class BudgetInput(ScheduledInput):
 def serialize(record):
     data = {col.key: getattr(record, col.key) for col in inspect(type(record)).column_attrs
             if col.key != "posting_key"}
+    if isinstance(record, BudgetItem) and record.status == "cancelled" and record.settled_amount > 0:
+        data["status"] = "voided"
     if isinstance(record, (BudgetItem, ExpectedPayment)):
         total = record.planned_amount if isinstance(record, BudgetItem) else record.amount
         data["remaining_amount"] = total - record.settled_amount if record.status in ("pending", "planned") else 0
@@ -134,7 +137,9 @@ def install_records(path: str, model, schema):
 
     def list_records(org_id: int, member: Membership = Depends(workspace_member),
                      db: Session = Depends(get_db)):
-        records = db.scalars(select(model).where(model.organization_id == org_id).order_by(model.id)).all()
+        query = (active_transactions(org_id) if model is Transaction else
+                 select(model).where(model.organization_id == org_id))
+        records = db.scalars(query.order_by(model.id)).all()
         return [serialize(record) for record in records]
 
     def create_record(org_id: int, payload: schema, member: Membership = Depends(writable_workspace),
@@ -171,6 +176,35 @@ install_records("accounts", FinancialAccount, AccountInput)
 install_records("transactions", Transaction, TransactionInput)
 install_records("expected-payments", ExpectedPayment, PaymentInput)
 install_records("budgets", BudgetItem, BudgetInput)
+
+
+class VoidBill(Record):
+    confirmed_amount: Decimal = Field(gt=0, max_digits=19, decimal_places=4)
+
+
+@router.post("/budgets/{record_id}/void")
+def void_bill(org_id: int, record_id: int, payload: VoidBill,
+              member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    # Lock in the same order as a payment. Never infer links from dates or amounts.
+    bill = db.scalar(select(BudgetItem).where(
+        BudgetItem.organization_id == org_id, BudgetItem.id == record_id
+    ).with_for_update())
+    if bill is None:
+        raise HTTPException(404, "Bill not found")
+    if bill.status == "cancelled" or bill.settled_amount != payload.confirmed_amount:
+        raise HTTPException(409, "This bill has changed or has no linked payments. Refresh and check again.")
+    entries = db.scalars(select(Transaction).where(
+        Transaction.organization_id == org_id, Transaction.budget_id == record_id
+    ).with_for_update()).all()
+    if (not entries or sum(t.amount for t in entries) != bill.settled_amount
+            or any(t.transaction_type != "outflow" or not t.posting_key or t.payment_id for t in entries)):
+        raise HTTPException(409, "Linked payments do not match this bill. No changes made.")
+
+    # Keep settled_amount and the original posting keys so the record stays locked
+    # and a retried payment cannot re-create the expense.
+    bill.status = "cancelled"
+    db.commit()
+    return serialize(bill)
 
 
 @router.get("/dashboard")
@@ -227,7 +261,7 @@ def import_transactions(org_id: int, payload: CsvImport,
     def key(item):
         return (item.account_id, item.transaction_type, item.category, item.amount,
                 item.transaction_date, item.description or "")
-    existing = {key(t) for t in db.scalars(select(Transaction).where(Transaction.organization_id == org_id))}
+    existing = {key(t) for t in db.scalars(active_transactions(org_id))}
     rows = []
     try:
         for line, row in enumerate(reader, start=2):

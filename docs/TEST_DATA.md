@@ -192,3 +192,18 @@ Paid bills dated outside the last 30 days affect the account and ledger but
 are outside the Overview donut window. Historical payments in the QA dataset
 already have matching ledger entries. Do not manually add another transaction
 for a payment recorded through Pay or Receive.
+
+### Correct a bill entered by mistake
+
+On a fresh QA workspace, create a paid ₹500 Utilities bill dated today.
+Overview should show ₹69,500 cash and ₹5,500 Utilities. Choose **Void bill**
+in Budgets & bills. Dismissing the confirmation leaves the payment intact.
+Confirming restores ₹70,000 cash and ₹5,000 Utilities, including after reload.
+The bill remains visible as Voided. Its original transactions stay in the
+database and are excluded from active spending, cash and analytics.
+
+Voiding cancels the entire bill, including all linked instalments and any
+unpaid remainder. Use it only for data entry mistakes. It cannot issue a bank
+refund or undo a real payment. For historical bills without links, deleting
+the bill alone leaves manually entered expenses unchanged. Inspect the exact
+transaction before correcting it. Similar names or amounts cannot prove a match.

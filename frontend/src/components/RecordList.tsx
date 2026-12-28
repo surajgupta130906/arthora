@@ -116,6 +116,7 @@ export default function RecordList({ records, kind, actions, preset }: {
           <span className={`ledger-icon ${movement}`}><Icon size={18}/></span>
           <div className="ledger-info"><strong>{recordName(r)}</strong>
             <small>{details.filter(Boolean).join(" · ")}</small>
+            {r.status === "voided" && <small>{currency(Number(r.settled_amount))} reversed</small>}
             {partial && <small>{currency(Number(r.settled_amount))} of {currency(recordAmount(r))} settled</small>}
           </div>
           {status && <span className={`ledger-tag ${status}`}>{display("status", status)}</span>}

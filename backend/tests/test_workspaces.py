@@ -272,3 +272,55 @@ def test_monthly_bills_preserve_anchor_and_count(payment_case):
     rows = call("budgets")
     assert sorted(r["due_date"] for r in rows) == ["2028-01-31","2028-02-29","2028-03-31"]
     assert call("forecast")["total_outflow"] == 30000
+
+
+def test_void_paid_bill_clears_only_linked_expenses(payment_case):
+    call, bill, post = payment_case
+    posting = post()
+    item = call("budgets", dict(bill, status="paid", posting=posting), 201)
+    path = f"budgets/{item['id']}"
+    manual = {"account_id": posting["account_id"], "category": bill["category"], "amount": 10000,
+              "transaction_type": "outflow", "transaction_date": posting["date_paid"], "description": bill["name"]}
+    other = call("transactions", manual, 201)
+    call(path, status=409, method="DELETE")
+    assert call("dashboard")["total_outflow"] == 20000
+    assert call(path + "/void", {"confirmed_amount": 10000})["status"] == "voided"
+    assert call("budgets")[0]["status"] == "voided"
+    assert [row["id"] for row in call("transactions")] == [other["id"]]
+    result = call("dashboard")
+    assert result["available_cash"] == 40000
+    assert result["expense_categories"] == [{"name": "Rent", "amount": 10000}]
+    assert call("analytics")["monthly"][0]["amount"] == 10000
+    assert call("forecast")["closing_balance"] == 40000
+    call(path + "/void", {"confirmed_amount": 10000}, 409)
+    call(path, bill, 409, "PUT")
+    call("budgets", dict(bill, status="paid", posting=posting), 409)
+    assert call("dashboard")["total_outflow"] == 10000
+
+
+def test_void_multiple_instalments_and_cancel_remainder(payment_case):
+    call, bill, post = payment_case
+    item = call("budgets", dict(bill, status="paid", posting=post(2500)), 201)
+    path = f"budgets/{item['id']}"
+    call(path, dict(bill, status="paid", posting=post(1500, 2500)), method="PUT")
+    call(path + "/void", {"confirmed_amount": 2500}, 409)
+    assert call("dashboard")["planned_expenses"] == 6000
+    call(path + "/void", {"confirmed_amount": 4000})
+    result = call("dashboard")
+    assert result["available_cash"] == 50000 and result["planned_expenses"] == 0
+    assert result["expense_categories"] == [] and result["transaction_count"] == 0
+    assert call("forecast")["timeline"] == []
+    assert call("analytics") == {"monthly": [], "anomalies": []}
+
+
+def test_void_rejects_unlinked_and_foreign_bills(payment_case, workspace_client):
+    call, bill, post = payment_case
+    historical = call("budgets", dict(bill, status="paid", already_recorded=True), 201)
+    call(f"budgets/{historical['id']}/void", {"confirmed_amount": 10000}, 409)
+    item = call("budgets", dict(bill, status="paid", posting=post()), 201)
+    client, _ = workspace_client
+    other, org, _ = register(client, "other@example.com", "Other")
+    response = client.post(f"/api/v1/workspaces/{org}/budgets/{item['id']}/void",
+                           headers=other, json={"confirmed_amount": 10000})
+    assert response.status_code == 404
+    assert call("dashboard")["available_cash"] == 40000
