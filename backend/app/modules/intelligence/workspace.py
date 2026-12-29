@@ -10,8 +10,7 @@ from sqlalchemy import select
 from app.modules.finance.service import get_expected_payments, get_transactions
 from app.modules.forecasting.router import build_forecast_events
 from app.modules.intelligence.analytics import spending_analytics
-from app.modules.intelligence.liquidity import simulate_liquidity
-from .impact import payment_impacts
+from .joint import analyse_receipts, stress_cases
 from .models import RiskModel, RiskPrediction
 from .payments import VERSION, DelayModel, Invoice, customer_key, train_delay_model
 
@@ -102,14 +101,15 @@ def workspace_risk(db, org_id: int, today: date, *, save=False, preview_only=Fal
                 raise ValueError("At least 30 dated historical payments are required.")
             model, metrics = train_delay_model(history, history[len(history) * 4 // 5].issued)
         except ValueError as error:
-            return {"status": "insufficient_data", "reason": str(error), "history_count": len(history),
+            fixed = stress_cases(*build_forecast_events(db, org_id), {}) if quality["pending"] >= 2 else None
+            return {"status": "insufficient_data", "joint": fixed, "reason": str(error), "history_count": len(history),
                     "quality": quality, "monitoring": None if preview_only else monitor(observations, history, pending)}
         if save:
             record = RiskModel(organization_id=org_id, fingerprint=fingerprint, trained_on=today,
                                parameters=asdict(model), evaluation=metrics)
             db.add(record)
             db.flush()
-    predictions, risks, due_dates = [], {}, {}
+    predictions, due_dates = [], {}
     saved = {row.invoice_key for row in observations}
     for item, score in zip(pending, model.predict_pending(pending, history), strict=True):
         if item.due < today:
@@ -120,7 +120,6 @@ def workspace_risk(db, org_id: int, today: date, *, save=False, preview_only=Fal
             observations.append(entry)
             db.add(entry)
         predictions.append(score)
-        risks[item.id] = (score["late_probability"], score["estimated_days_if_late"])
         due_dates[item.id] = item.due
     opening, events = build_forecast_events(db, org_id)
     result = {
@@ -128,8 +127,7 @@ def workspace_risk(db, org_id: int, today: date, *, save=False, preview_only=Fal
         "registry": {"id": record.id if record else None, "trained_on": record.trained_on if record else None,
                      "version": VERSION, "reused": reused},
         "monitoring": None if preview_only else monitor(observations, history, pending),
-        "impacts": payment_impacts(opening, events, predictions, due_dates, today),
-        "liquidity": simulate_liquidity(opening, events, risks, as_of=today, due_dates=due_dates),
+        **analyse_receipts(opening, events, predictions, due_dates, today),
         "limitations": "Only settled invoices train the model. Customer history is measured before issue. "
                        "Missing dates use the scheduled cash flow. Unpaid invoices may behave differently.",
     }

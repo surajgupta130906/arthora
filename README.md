@@ -6,14 +6,18 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
-## Iteration 5 · Payment and cash risk
+## Iteration 5.2 · Payment and cash risk
 
-Use branch `feature/payment-risk-actions`. This update uses the existing
+Use branch `feature/iteration-5-2`. This update uses the existing
 Iteration 5 schema. If still on Iteration 4.5, stop the API and
 [back up and migrate your local database](docs/ITERATION_5.md#local-update-on-windows)
 to `c518af09e326` for saved predictions.
 Start both servers. Open **Insights → Payment risk → Run analysis**.
 
+- With two or more pending invoices, check the combined receipt scenarios.
+  Compare the bills affected, early collection amounts and deadlines.
+  [Test the ₹90,000 example](docs/TEST_DATA.md#iteration-52) or open
+  [the assumptions](docs/ITERATION_5.md#overlapping-delays).
 - Select an invoice to see which bills a delay could affect and how much
   to request by each deadline. Each estimate moves one receipt at a time.
 - Choose **Review in Decision Lab** to compare options without changing

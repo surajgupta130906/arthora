@@ -142,7 +142,23 @@ export interface PaymentImpact {
   request_total: number; remainder: number;
 }
 
+export type JointCase = "pair" | "estimated" | "all15" | "severe";
+export interface CollectionPlan {
+  actions: { id: number; name: string; date: string; amount: Money }[];
+  total: Money; remaining_gap: Money; closing_balance: Money;
+}
+export interface JointRisk {
+  baseline_gap: Money; count: number;
+  linked: { overlap_probability: number; shortfall_probability: number; mean_gap: number } | null;
+  cases: Partial<Record<JointCase, {
+    moves: DelayedPayment[]; peak_gap: Money; extra_gap: Money; first_need: string | null;
+    affected: { name: string; id: number; date: string; priority: string; extra_short: Money; gap: Money }[];
+    plans: CollectionPlan[];
+  }>>;
+}
+
 export interface Intelligence {
+  joint?: JointRisk | null;
   impacts?: Record<number, PaymentImpact>;
   quality?: {
     history_count: number; pending: number; scored: number;
@@ -175,6 +191,7 @@ export interface Intelligence {
     prior_late_rate: number;
   }[];
   liquidity: CashRisk & {
+    mean_gap: number; overlap_probability: number;
     horizons: Record<string, CashRisk>;
     timeline: { date: string; scheduled: number; p10: number; p50: number; p90: number }[];
     simulations: number;

@@ -452,3 +452,27 @@ Run this on a fresh full QA workspace before changing the fixture.
 4. Continue back through Cash flow to the manual scenario and the original
    payment list. Check that 17 days and the Koshi search remain. Verify the
    actual balance and payment dates have stayed the same.
+
+## Iteration 5.2
+
+Use a freshly seeded workspace and keep the dates unchanged. Run
+`python scripts/seed_test_workspace.py` from the repository root, with
+the local API running. The script checks these expectations automatically.
+Each invocation makes a new test account. Keep its credentials private.
+
+1. Open **Insights → Payment risk → Run analysis**. **Key pair** should
+   show Ganga Retail and Magadh Traders. Both receipts move 15 days.
+   Staff wages lose ₹60,000 of coverage on day 8. Utilities lose another
+   ₹30,000 on day 15. The peak cash gap is ₹90,000.
+2. The recommended plan requests ₹60,000 and then ₹30,000 from Ganga.
+   Expand **Alternative**. The second instalment comes from Magadh.
+   Both restore a zero gap, with ₹70,000 closing cash after all dates.
+3. Open **Estimated delays** and compare the automatically selected dates.
+   Expand the overlap comparison. Its percentages describe simulations,
+   not the chance of the selected pair being late together.
+4. Select **All +90 days**. Check ₹2,10,000 peak shortage. Choose
+   **Compare in Decision Lab**. Verify the same shortage, then press
+   **Back**. The selected scenario and prior manual inputs should remain.
+5. Run `python scripts/seed_test_workspace.py --minimal` for a second
+   workspace. Check fixed stress cases and the same ₹90,000 example
+   without model probabilities. Neither preview should post transactions.

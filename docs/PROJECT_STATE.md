@@ -5,6 +5,23 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 5.2 · Overlapping payment delays
+
+Branch `feature/iteration-5-2` follows `feature/payment-risk-actions`.
+Use the existing Iteration 5 schema `c518af09e326`. No new migrations,
+packages, model retraining or live deployment are required.
+
+Insights → Payment risk checks overlapping receipts, changes in coverage
+for each bill and staged collections from multiple customers. The shared
+shock comparison tests one assumption about dependence. The model still
+predicts individual invoices. The demo and private workspaces both support
+joint previews in Decision Lab. Back keeps the selected scenario. A new
+workspace with two pending receipts can stress the schedule even before
+it has enough history for statistical estimates.
+
+See [assumptions and limits](ITERATION_5.md#overlapping-delays) and the
+[local checks](TEST_DATA.md#iteration-52).
+
 ## Customer payment impact and Back
 
 `feature/payment-risk-actions` builds on `fix/risk-analysis-recovery` with

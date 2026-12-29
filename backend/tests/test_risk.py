@@ -195,3 +195,24 @@ def test_unmigrated_workspace_preview_is_read_only(workspace_client, missing):
     assert "tracking_unavailable" not in restored
     assert restored["registry"]["id"] and restored["monitoring"]["waiting"] == 1
     assert restored["payments"] == preview["payments"]
+
+
+def test_early_workspace_has_read_only_joint_stress_without_a_model(workspace_client):
+    client, factory = workspace_client
+    headers, org, _ = register(client, "joint@example.com", "Joint")
+    today = business_today()
+    with factory() as db:
+        for name in ("One", "Two"):
+            db.add(ExpectedPayment(organization_id=org, source_name=name, source_type="invoice",
+                   amount=100, due_date=today, expected_date=today, status="pending"))
+        db.commit()
+    path = f"/api/v1/workspaces/{org}/risk-intelligence"
+    preview = client.get(path, headers=headers).json()
+    assert preview["status"] == "insufficient_data" and "liquidity" not in preview
+    assert preview["joint"]["linked"] is None
+    assert set(preview["joint"]["cases"]) == {"all15", "severe"}
+    assert client.post(path, headers=headers).json() == preview
+    with factory() as db:
+        assert db.scalar(select(RiskPrediction)) is None
+        assert db.scalar(select(RiskModel)) is None
+        assert all(p.expected_date == today for p in db.scalars(select(ExpectedPayment)))

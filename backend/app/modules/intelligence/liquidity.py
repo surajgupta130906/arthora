@@ -10,6 +10,7 @@ from app.modules.forecasting.engine import FinancialEvent
 def _summary(gaps, closings):
     return {
         "shortfall_probability": float(np.mean(np.array(gaps) > 0)),
+        "mean_gap": float(np.mean(gaps)),
         "funding_gap_p50": float(np.percentile(gaps, 50)),
         "funding_gap_p90": float(np.percentile(gaps, 90)),
         "closing_balance_p10": float(np.percentile(closings, 10)),
@@ -21,7 +22,7 @@ def _summary(gaps, closings):
 def simulate_liquidity(opening_balance: Decimal, events: list[FinancialEvent],
                        risks: dict[int, tuple[float, float]], *,
                        simulations: int = 1000, seed: int = 42, as_of: date | None = None,
-                       due_dates: dict[int, date] | None = None) -> dict:
+                       due_dates: dict[int, date] | None = None, shared=False) -> dict:
     if not opening_balance.is_finite() or not 100 <= simulations <= 10000:
         raise ValueError("Invalid balance or simulation count")
     ids = [e.event_id for e in events]
@@ -29,6 +30,10 @@ def simulate_liquidity(opening_balance: Decimal, events: list[FinancialEvent],
     if len(set(ids)) != len(ids) or not set(risks) <= inflows:
         raise ValueError("Invalid or duplicate event IDs")
     rng = np.random.default_rng(seed)
+    # Common shock sensitivity: same late/on-time percentile for each invoice.
+    # Keep the same duration samples and each invoice's marginal probability.
+    common = np.random.default_rng([seed, 1]).random(simulations) if shared else None
+    windows_late = []
     scheduled = []
     # Rows are Monte Carlo paths. A final sentinel column absorbs receipts
     # outside the display period. Exact funding gaps are computed below.
@@ -47,18 +52,27 @@ def simulate_liquidity(opening_balance: Decimal, events: list[FinancialEvent],
             # Lateness is measured from the due date. Do not add the same delay
             # twice if a later collection date is already in the ledger.
             due = (due_dates or {}).get(event.event_id, event.event_date).toordinal()
-            late = rng.random(simulations) < probability
+            draws = rng.random(simulations)
+            late = (common if shared else draws) < probability
             delays = np.clip(np.rint(rng.gamma(4, days / 4, simulations)), 1, 90).astype(int)
             earliest = when
             if as_of and due < start:
                 # A still-unpaid overdue invoice is not guaranteed cash today.
                 earliest = max(when, start + 1)
             dates[late] = np.maximum(earliest, due + delays[late])
+            windows_late.append((when, dates))
         change = event.amount if event.event_type == "inflow" else -event.amount
         scheduled.append((dates, event.event_type == "outflow", change))
         if as_of:
             daily[indexes, np.clip(dates - start, 0, 61)] += float(change)
             plan[min(61, max(0, when - start))] += float(change)
+    # Two funds are simultaneously missing only if their [scheduled, actual)
+    # intervals intersect. A receipt on another invoice's start date is available.
+    last_arrival = np.zeros(simulations, dtype=int)
+    overlaps = np.zeros(simulations, dtype=bool)
+    for when, dates in sorted(windows_late, key=lambda row: row[0]):
+        overlaps |= (last_arrival > when) & (dates > when)
+        last_arrival = np.maximum(last_arrival, dates)
     windows = {n: ([], []) for n in (7, 30, 60)} if as_of else {}
     gaps, closings = [], []
     for index in range(simulations):
@@ -90,5 +104,7 @@ def simulate_liquidity(opening_balance: Decimal, events: list[FinancialEvent],
         "timeline": timeline,
         **_summary(gaps, closings), "simulations": simulations,
         "horizons": {str(n): _summary(*values) for n, values in windows.items()},
-        "assumption": "Independent delays, gamma-distributed late days capped at 90, receipts before bills on the same day.",
+        "overlap_probability": float(np.mean(overlaps)),
+        "assumption": ("Shared late-payment draw" if shared else "Independent delays")
+                      + ", gamma-distributed late days capped at 90, receipts before bills on the same day.",
     }

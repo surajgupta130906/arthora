@@ -3,7 +3,10 @@ import type { Query } from "../lib/recordQuery";
 import { WorkspaceSection } from "./AppShell";
 
 export type InsightView = "Cash flow" | "Customers" | "Payment risk";
-export type RiskReview = { id: number; name: string; days: number; revision: number; scheduled: string; amount: number };
+export type RiskReview = {
+  revision: number;
+  payments: { id: number; name: string; days: number; scheduled: string; amount: number }[];
+};
 type Presets<T extends string> = Partial<Record<T, Query>>;
 
 export function useSectionNavigation<Page extends string>(initial: Page) {

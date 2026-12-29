@@ -227,6 +227,22 @@ def seed(api, output_dir, minimal=False):
                         not 0 <= risk["liquidity"]["shortfall_probability"] <= 1):
         raise RuntimeError("Unexpected risk analysis result")
 
+    # Regression check for simultaneous delays, also available without ML.
+    cases = risk["joint"]["cases"]
+    pair = cases["pair"]
+    assert_amount(pair, "peak_gap", 90000)
+    assert_amount(cases["severe"], "peak_gap", 210000)
+    if [m["payment_id"] for m in pair["moves"]] != [pending[name] for name in CUSTOMERS[:2]]:
+        raise RuntimeError("Unexpected overlapping payment pair")
+    if [b["name"] for b in pair["affected"]] != ["Staff wages", "Utility bill"]:
+        raise RuntimeError("Unexpected bill impact")
+    if len(pair["plans"]) != 2 or ("estimated" in cases) == minimal:
+        raise RuntimeError("Unexpected combined delay plans")
+    for plan in pair["plans"]:
+        assert_amount(plan, "total", 90000)
+        assert_amount(plan, "remaining_gap", 0)
+        assert_amount(plan, "closing_balance", 70000)
+
     # Export both reference data and separate files for positive/negative UI tests.
     (output / "transactions_already_imported.csv").write_text(imported_csv, encoding="utf-8-sig", newline="")
     for filename, rows in [

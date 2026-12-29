@@ -5,7 +5,8 @@ import { riskFailure } from "../lib/riskError";
 import { workspaceClient } from "../services/workspaceApi";
 import { currency, formatDate } from "../lib/format";
 import { customerQuery, expenseQuery, initialQuery, type Query } from "../lib/recordQuery";
-import type { Intelligence } from "../types/finance";
+import JointRiskPanel from "./JointRiskPanel";
+import type { Intelligence, JointCase, JointRisk } from "../types/finance";
 import type { WorkspacePage } from "./workspaceNavigation";
 import type { InsightView, RiskReview } from "./useSectionNavigation";
 import PaymentActions from "./PaymentActions";
@@ -34,7 +35,7 @@ type Report = {
   unusual: { id: number; category: string; date: string; amount: number; median: number }[];
 };
 type Risk = { tracking_unavailable?: "migration_required" } & ((Omit<Intelligence, "data_source"> & { status?: "estimated"; limitations?: string })
-  | { status: "insufficient_data"; history_count: number; reason: string });
+  | { status: "insufficient_data"; joint?: JointRisk | null; history_count: number; reason: string });
 type Navigate = (page: WorkspacePage, query?: Query) => void;
 const views = { "Cash flow": ChartColumn, Customers: Users, "Payment risk": ShieldQuestion };
 type View = keyof typeof views;
@@ -63,6 +64,7 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
   view: InsightView; setView: (view: InsightView) => void; reviewPayment: (item: RiskReview) => void;
   token?: string; orgId?: number; revision?: number; writable?: boolean; dark: boolean; onNavigate: Navigate;
 }) {
+  const [choice, choose] = useState<JointCase>();
   const [selected, select] = useState<number>();
   const [days, setDays] = useState(30);
   const [retry, setRetry] = useState(1);
@@ -125,6 +127,9 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
         {(!risk?.data || risk.data.status === "insufficient_data") && <div className="ws-actions"><button className="ws-secondary" onClick={() => onNavigate("expected-payments")}>Review customer payments</button>
           <button className="ws-link" onClick={() => onNavigate("Decision Lab")}>Test a delay manually →</button></div>}
       </div>
+      {risk?.data?.joint && <JointRiskPanel joint={risk.data.joint} choice={choice} choose={choose}
+        simulation={risk.data.status === "insufficient_data" || !risk.data.payments.length ? undefined : risk.data.liquidity}
+        revision={revision} review={reviewPayment}/>}
       {risk?.data && risk.data.status !== "insufficient_data" && <>
         <PaymentActions pending={data.receipts.pending} risk={risk.data} selected={selected} select={select}
           open={name => openPayments(name, "pending")} review={reviewPayment} revision={revision}/>

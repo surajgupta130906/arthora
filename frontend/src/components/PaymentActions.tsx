@@ -78,8 +78,8 @@ export default function PaymentActions({ pending, risk, selected, select, open, 
           <Request impact={impact} payment={p}/>
         </> : <p className="ws-help">{p.can_estimate ? "Check the payment details and refresh the analysis." : "Add a valid invoice issue date to estimate the impact."}</p>}
         <div className="ws-actions">
-          {impact && impact.delay_days > 0 && <button className="ws-primary" onClick={() => review({id:p.id,
-            name:p.name, days:impact.delay_days, revision, scheduled:impact.scheduled, amount:p.outstanding})}>
+          {impact && impact.delay_days > 0 && <button className="ws-primary" onClick={() => review({revision, payments:[{id:p.id,
+            name:p.name, days:impact.delay_days, scheduled:impact.scheduled, amount:p.outstanding}]})}>
             Review in Decision Lab <ArrowRight size={16}/></button>}
           <button className="ws-secondary" onClick={() => open(p.name)}>View invoices</button>
         </div>

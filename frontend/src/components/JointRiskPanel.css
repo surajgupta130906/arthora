@@ -1,0 +1,30 @@
+.joint { container-type: inline-size; grid-template-columns: minmax(0,1fr); font-size: 14px; }
+.joint .ins-tools small, .joint h3 { display: flex; align-items: center; gap: 8px; }
+.joint small, .joint p, .joint-range span, .joint-table span, .joint-steps span { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.joint h3 { margin: 0 0 16px; font-size: 15px; }
+.joint .ins-options { justify-self: start; }
+.joint-range { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); }
+.joint-range div { border: 1px solid var(--border); border-radius: 12px; padding: 15px; }
+.joint-range b, .joint-grid > div > strong { display: block; font-size: clamp(18px, 2.2cqw, 24px); letter-spacing: -.03em; }
+.joint-range b { margin-top: 5px; }
+.joint summary { cursor: pointer; font-weight: 600; color: var(--accent-text); padding: 10px 0; }
+.joint-table { display: grid; grid-template-columns: 1.1fr .8fr .85fr 1.2fr; gap: 10px; margin: 15px 0; }
+.joint-body { min-width: 0; }
+.joint-body > p { margin: 0 0 8px; }
+.joint-grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 8px; }
+.joint-grid > div { border-radius: 14px; padding: 20px; background: var(--elevated); }
+.joint-grid .joint-plan { background: color-mix(in srgb, var(--accent-text) 9%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent-text) 25%, transparent); }
+.joint-plan p b, .joint-steps strong, .joint-steps b { display: block; color: var(--text); font-size: 14px; }
+.joint-steps > div { display: flex; flex-wrap: wrap; gap: 5px 14px; justify-content: space-between; align-items: center; padding: 12px 0; border-top: 1px solid var(--border); }
+.joint-steps span:last-child { text-align: right; }
+.joint-steps span b.negative { color: var(--red); }
+@container (max-width: 690px) {
+  .joint-grid, .joint-range { grid-template-columns: minmax(0, 1fr); }
+  .joint-grid > div { padding: 15px; }
+  .joint-range div { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 12px; }
+  .joint-range b { margin: 0; font-size: 16px; }
+  .joint-table { font-size: 12px; gap: 6px; }
+  .joint-table span { font-size: 11px; }
+  .joint .ins-options { width: 100%; }
+  .application .joint .ins-options button { flex: 1 1 42%; padding: 8px 5px; }
+}

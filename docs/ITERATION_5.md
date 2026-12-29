@@ -4,14 +4,18 @@
 
 Stop the API. From the original project folder, check for uncommitted changes
 before switching branches. If the branch already exists, use
-`git switch feature/iteration-5` followed by `git pull --ff-only`.
+`git switch feature/iteration-5-2` followed by `git pull --ff-only`.
 
 ```powershell
 Set-Location "$HOME\Projects\working-capital-engine"
 git status --short
 git fetch origin
-git switch --track origin/feature/iteration-5
+git switch --track origin/feature/iteration-5-2
 ```
+
+If the local database is already on `c518af09e326`, restart the API and
+frontend. Iteration 5.2 has no migration. For older local schemas, continue
+with the backup and migration steps below.
 
 Back up the local database outside the repository. This uses the MySQL client
 password prompt and writes the SQL file directly, preserving the encoding.
@@ -153,3 +157,48 @@ The first command runs once. The second runs immediately and then daily at
 08:00 India time while the process stays open. Use Ctrl+C to stop. This is
 an operator command with database access. It skips inactive and public demo
 workspaces by rejecting their IDs. No schedule is enabled by default.
+
+## Overlapping delays
+
+The combined panel covers the full schedule. The 7, 30 and 60-day chart
+has its own date range. A missing receipt affects cash from its scheduled
+date until the day before it is collected. Money received on a bill's due
+date is available for that bill.
+
+- **Best case** uses the existing schedule, including any existing shortfall.
+- **Expected** averages the peak shortage of each independent simulation.
+  It includes runs with zero shortage. The overlap rate counts runs in which
+  at least two scored receipts were missing together, even if all bills were
+  covered. Unscored invoices keep their scheduled dates in these simulations.
+- **Shared shock** compares a hypothetical common late-payment draw with
+  independent draws. Each invoice retains its marginal late probability.
+  Durations use the same sampled lengths. No customer correlations are
+  estimated from history. A higher overlap rate can coexist with a lower
+  chance of shortage if customers are also on time together more often.
+- **Key pair** checks the two largest receipts still missing at each bill
+  under a 15-day delay. This finds the largest shortage during an overlap
+  without enumerating every pair. The panel then replays just that pair.
+  It appears when an overlap causes a shortfall and there are more than two
+  pending invoices. With two invoices use **All +15 days**.
+- **Estimated delays** moves scored receipts to their estimated date if
+  late, respecting any later scheduled dates. It appears when at least
+  two payments move. This assumes all those delays occur together.
+- **All +15 days** and **All +90 days** move all pending receipts from
+  their scheduled dates, including unscored receipts. The worst tested
+  value is the largest peak across the displayed stress cases. Permanent
+  defaults and changes to future business activity are outside this test.
+
+For each bill the planner protects the amount covered on the original
+schedule and keeps the peak shortage within its original value. It asks
+only for amounts needed at a deadline, drawing first from receipts whose
+delayed arrival is furthest away. Those rupees stay available longest.
+An advance expires when the rest of its invoice arrives. The sum requested
+can exceed the peak gap if separate shortages occur at different times.
+
+A second plan tries the nearest arrivals first. Both schedules are replayed
+to verify the closing balance and remaining peak. Identical plans appear
+once. The smallest early total wins. Ties favour fewer customer names,
+then fewer requests among the plans compared. This assumes agreement,
+partial payments, unchanged bill dates and no costs. No messages are sent.
+For up to 100 receipts with delays of up to 90 days, Decision Lab can also
+compare eligible bill extensions. The preview leaves manual work intact.
