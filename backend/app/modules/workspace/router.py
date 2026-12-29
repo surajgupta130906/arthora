@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 from sqlalchemy import select, inspect
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.dates import business_today
@@ -360,21 +360,44 @@ def analytics(org_id: int, member: Membership = Depends(workspace_member), db: S
     return workspace_analytics(db, org_id)
 
 
+def _risk_report(db, org_id, *, save):
+    try:
+        from app.modules.intelligence.workspace import workspace_risk
+    except ImportError as exc:
+        raise HTTPException(503, "Risk analysis dependencies are missing. Check the backend environment.",
+                            headers={"X-Risk-Error": "dependencies"}) from exc
+
+    today = business_today()
+    inspector = inspect(db.connection())
+    if not all(inspector.has_table(model.__tablename__) for model in (RiskModel, RiskPrediction)):
+        # This path is read-only even on POST. Never change schema or invent tracking data.
+        return {**workspace_risk(db, org_id, today, preview_only=True),
+                "tracking_unavailable": "migration_required"}
+
+    try:
+        return workspace_risk(db, org_id, today, save=save)
+    except IntegrityError:
+        # Simultaneous runs share the same history and first-prediction keys.
+        db.rollback()
+        if not save:
+            raise
+        return workspace_risk(db, org_id, today, save=True)
+    except DBAPIError as exc:
+        db.rollback()
+        if exc.orig.args and exc.orig.args[0] in (1142, 1143):
+            raise HTTPException(503, "Database permissions prevent risk analysis.",
+                                headers={"X-Risk-Error": "permissions"}) from exc
+        raise
+
+
 @router.get("/risk-intelligence")
 def risk_intelligence(org_id: int, member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):
-    from app.modules.intelligence.workspace import workspace_risk
-    return workspace_risk(db, org_id, business_today())
+    return _risk_report(db, org_id, save=False)
 
 
 @router.post("/risk-intelligence")
 def track_risk(org_id: int, member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
-    from app.modules.intelligence.workspace import workspace_risk
-    try:
-        return workspace_risk(db, org_id, business_today(), save=True)
-    except IntegrityError:
-        # Simultaneous runs share the same history and first-prediction keys.
-        db.rollback()
-        return workspace_risk(db, org_id, business_today(), save=True)
+    return _risk_report(db, org_id, save=True)
 
 
 class CsvImport(Record):

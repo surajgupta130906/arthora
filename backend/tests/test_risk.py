@@ -154,3 +154,44 @@ def test_monitoring_excludes_edited_and_same_day_receipts_and_compares_baseline(
     scores = monitor(saved, history, [])
     assert scores["review"] and scores["evaluated"] == 20 and scores["excluded"] == 2
     assert not monitor(saved[3:], history, [])["review"]
+
+
+@pytest.mark.parametrize("missing", ["both", "predictions", "models"])
+def test_unmigrated_workspace_preview_is_read_only(workspace_client, missing):
+    client, factory = workspace_client
+    headers, org, _ = register(client, "preview@example.com", "Local business")
+    path = f"/api/v1/workspaces/{org}/risk-intelligence"
+    with factory() as db:
+        if missing in ("both", "predictions"):
+            RiskPrediction.__table__.drop(db.connection())
+        if missing in ("both", "models"):
+            RiskModel.__table__.drop(db.connection())
+        db.commit()
+    empty = client.post(path, headers=headers).json()
+    assert empty["status"] == "insufficient_data"
+    assert empty["tracking_unavailable"] == "migration_required"
+    today = business_today()
+    with factory() as db:
+        for i in synthetic_invoices(today - timedelta(days=450), 100):
+            db.add(ExpectedPayment(organization_id=org, source_name=i.customer, source_type="invoice",
+                   amount=i.amount, due_date=i.due, expected_date=i.due, issued_date=i.issued,
+                   received_date=i.paid, status="received"))
+        db.add(ExpectedPayment(organization_id=org, source_name="Customer A", source_type="invoice",
+               amount=100, due_date=today, expected_date=today, issued_date=today, status="pending"))
+        db.commit()
+    preview = client.post(path, headers=headers).json()
+    assert preview["status"] == "estimated"
+    assert preview["tracking_unavailable"] == "migration_required"
+    assert preview["registry"]["id"] is None and preview["monitoring"] is None
+    assert len(preview["payments"]) == 1
+    assert client.get(path, headers=headers).json() == preview
+    with factory() as db:
+        RiskModel.__table__.create(db.connection(), checkfirst=True)
+        RiskPrediction.__table__.create(db.connection(), checkfirst=True)
+        assert not db.scalars(select(RiskModel)).all()
+        assert not db.scalars(select(RiskPrediction)).all()
+        db.commit()
+    restored = client.post(path, headers=headers).json()
+    assert "tracking_unavailable" not in restored
+    assert restored["registry"]["id"] and restored["monitoring"]["waiting"] == 1
+    assert restored["payments"] == preview["payments"]

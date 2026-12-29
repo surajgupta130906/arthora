@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, ChartColumn, Users, ShieldQuestion } from "lucide-react";
+import axios from "axios";
+import { riskFailure } from "../lib/riskError";
 import { workspaceClient } from "../services/workspaceApi";
 import { currency, formatDate } from "../lib/format";
 import { customerQuery, expenseQuery, initialQuery, type Query } from "../lib/recordQuery";
@@ -29,21 +31,27 @@ type Report = {
   monthly: (Totals & { month: string; categories: Category[] })[];
   unusual: { id: number; category: string; date: string; amount: number; median: number }[];
 };
-type Risk = (Omit<Intelligence, "data_source"> & { status?: "estimated"; limitations?: string })
-  | { status: "insufficient_data"; history_count: number; reason: string };
+type Risk = { tracking_unavailable?: "migration_required" } & ((Omit<Intelligence, "data_source"> & { status?: "estimated"; limitations?: string })
+  | { status: "insufficient_data"; history_count: number; reason: string });
 type Navigate = (page: WorkspacePage, query?: Query) => void;
 const views = { "Cash flow": ChartColumn, Customers: Users, "Payment risk": ShieldQuestion };
 type View = keyof typeof views;
 
 function useReport<T>(token: string, path: string, revision: number, request: number, track = false) {
-  const [result, setResult] = useState<{ path: string; revision: number; request: number; data?: T }>();
+  const [result, setResult] = useState<{ path: string; revision: number; request: number; data?: T; error?: string }>();
   useEffect(() => {
     if (!request) return;
     const controller = new AbortController();
     const key = { path, revision, request };
     workspaceClient(token).request<T>({ url: path, method: track ? "post" : "get", signal: controller.signal })
       .then(({ data }) => { if (!controller.signal.aborted) setResult({ ...key, data }); })
-      .catch(() => { if (!controller.signal.aborted) setResult(key); });
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        const failure = axios.isAxiosError(error)
+          ? riskFailure(error.response?.status, error.code, error.response?.headers["x-risk-error"])
+          : "Unable to read the analysis response.";
+        setResult({ ...key, error: failure });
+      });
     return () => controller.abort();
   }, [token, path, revision, request, track]);
   return result?.path === path && result.revision === revision && result.request === request ? result : undefined;
@@ -102,10 +110,14 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
           <strong>{data.receipts.dated_count} dated receipts · Minimum 30</strong>
           {data.receipts.dated_count < 30 && <progress max={30} value={data.receipts.dated_count} aria-label="Minimum payment history"/>}
           <p className="ws-help">Record the invoice issue date, due date and actual receipt date. The model needs both late and on-time payments across different dates.</p>
-          {writable && <p className="ws-help">Running analysis saves the model and tracks first predictions as your records change. Your balances stay unchanged.</p>}
+          {writable && !risk?.data?.tracking_unavailable && <p className="ws-help">Running analysis saves the model and tracks first predictions as your records change. Your balances stay unchanged.</p>}
         </div>}
         {runs > 0 && !risk && <p role="status">Testing different payment dates…</p>}
-        {risk && !risk.data && <p role="alert">Couldn’t run the analysis. <button className="ws-link" onClick={() => setRuns(n => n + 1)}>Try again</button></p>}
+        {risk?.data?.tracking_unavailable === "migration_required" && <p className="ws-alert" role="status">
+          <strong>Preview only · Tracking unavailable</strong> The risk tables are missing. Back up the database and
+          apply the Iteration 5 migration (c518af09e326) to save models and track predictions.
+        </p>}
+        {risk && !risk.data && <p role="alert">{risk.error} <button className="ws-link" onClick={() => setRuns(n => n + 1)}>Try again</button></p>}
         {risk?.data?.status === "insufficient_data" && <p role="status">{risk.data.reason}</p>}
         {(!risk?.data || risk.data.status === "insufficient_data") && <div className="ws-actions"><button className="ws-secondary" onClick={() => onNavigate("expected-payments")}>Review customer payments</button>
           <button className="ws-link" onClick={() => onNavigate("Decision Lab")}>Test a delay manually →</button></div>}

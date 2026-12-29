@@ -63,6 +63,30 @@ npm run dev
 
 Open the local Vite address. Use [the test walkthrough](TEST_DATA.md#iteration-5).
 
+## If Run analysis fails
+
+Start in the same backend PowerShell session used for the API. Stop the API
+with Ctrl+C, then run the read-only check.
+
+```powershell
+Set-Location "$HOME\Projects\working-capital-engine\backend"
+.\.venv\Scripts\python.exe check_risk_setup.py
+```
+
+- Verify the API target is the expected local database. Resolve any mismatch
+  with the migration target before upgrading.
+- If the revision is `b5a15e04d701` and both risk tables are missing, use
+  the backup and migration steps above. Stay on the recovery branch.
+  The API supports unsaved previews on 4.5. The daily worker requires the
+  completed migration.
+- If only one table exists, or Alembic already reports `c518af09e326` while
+  a table is missing, check the connection and migration history. Do not
+  drop tables, reset the database or mark migrations complete manually.
+- If both tables are readable, restart both servers and try again. For a
+  remaining HTTP 500, inspect the exception type and final error line in
+  the API terminal. Remove credentials, SQL parameters and private records
+  before sharing diagnostic information.
+
 ## What happens on a run
 
 The workspace GET endpoint previews estimates. The POST endpoint saves a

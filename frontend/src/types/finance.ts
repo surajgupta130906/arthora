@@ -140,7 +140,7 @@ export interface Intelligence {
     excluded: { missing_dates: number; future: number; invalid: number };
   };
   registry?: { id: number | null; version: string; trained_on: string | null; reused: boolean };
-  monitoring?: {
+  monitoring?: null | {
     evaluated: number; waiting: number; excluded: number; brier: number | null;
     baseline_brier: number | null; late_days_mae: number | null; review: boolean;
   };

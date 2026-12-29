@@ -78,15 +78,20 @@ def monitor(observations, history, pending):
     }
 
 
-def workspace_risk(db, org_id: int, today: date, *, save=False):
+def workspace_risk(db, org_id: int, today: date, *, save=False, preview_only=False):
+    """A missing registry can disable tracking without disabling live estimates."""
+    if preview_only:
+        save = False
     payments = get_expected_payments(db, org_id)
     history, pending, excluded = prepare(payments, today)
     quality = {"excluded": excluded, "history_count": len(history), "scored": len(pending),
                "pending": sum(p.status == "pending" for p in payments)}
-    observations = db.scalars(select(RiskPrediction).where(RiskPrediction.organization_id == org_id)).all()
+    observations, record = [], None
     fingerprint = digest([VERSION, [(invoice_key(i), i.paid) for i in history]])
-    record = db.scalar(select(RiskModel).where(
-        RiskModel.organization_id == org_id, RiskModel.fingerprint == fingerprint))
+    if not preview_only:
+        observations = db.scalars(select(RiskPrediction).where(RiskPrediction.organization_id == org_id)).all()
+        record = db.scalar(select(RiskModel).where(
+            RiskModel.organization_id == org_id, RiskModel.fingerprint == fingerprint))
     reused = record is not None
     if record:
         model, metrics = DelayModel(**record.parameters), record.evaluation
@@ -97,7 +102,7 @@ def workspace_risk(db, org_id: int, today: date, *, save=False):
             model, metrics = train_delay_model(history, history[len(history) * 4 // 5].issued)
         except ValueError as error:
             return {"status": "insufficient_data", "reason": str(error), "history_count": len(history),
-                    "quality": quality, "monitoring": monitor(observations, history, pending)}
+                    "quality": quality, "monitoring": None if preview_only else monitor(observations, history, pending)}
         if save:
             record = RiskModel(organization_id=org_id, fingerprint=fingerprint, trained_on=today,
                                parameters=asdict(model), evaluation=metrics)
@@ -121,7 +126,7 @@ def workspace_risk(db, org_id: int, today: date, *, save=False):
         "status": "estimated", "evaluation": metrics, "payments": predictions, "quality": quality,
         "registry": {"id": record.id if record else None, "trained_on": record.trained_on if record else None,
                      "version": VERSION, "reused": reused},
-        "monitoring": monitor(observations, history, pending),
+        "monitoring": None if preview_only else monitor(observations, history, pending),
         "liquidity": simulate_liquidity(opening, events, risks, as_of=today, due_dates=due_dates),
         "limitations": "Only settled invoices train the model. Customer history is measured before issue. "
                        "Missing dates use the scheduled cash flow. Unpaid invoices may behave differently.",
