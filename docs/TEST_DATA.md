@@ -419,7 +419,7 @@ Use fictional data in a disposable local workspace. Verify Alembic reports
 2. Under **Insights → Payment risk**, run the analysis. The original fixture
    has 72 dated receipts and four pending payments. A minimal fixture should
    instead explain that more dated receipts are needed.
-3. Change the horizon from 7 to 30 to 60 days. Inspect a date and compare
+3. Open **Cash scenarios**. Change the horizon from 7 to 30 to 60 days. Inspect a date and compare
    scheduled cash with the median and shaded interval. With all dates,
    eventual collection removes uncertainty about the final balance.
 4. Open **Prediction quality** and expand the test details. Repeat the run.
@@ -441,7 +441,7 @@ Run this on a fresh full QA workspace before changing the fixture.
 
 1. Search customer payments for **Koshi**. Open **Decision Lab** and enter
    a manual delay of 17 days. Go to **Insights → Payment risk → Run analysis**.
-2. Select **Ganga Retail** and the 60-day chart. The ₹1,00,000 receipt is
+2. Select the 60-day chart in **Cash scenarios**, then **By customer → Ganga Retail**. The ₹1,00,000 receipt is
    due on day 5. A delay past day 8 leaves ₹60,000 of staff wages uncovered.
    Check that the suggestion asks for ₹60,000 by day 8 and allows ₹40,000
    later. Compare **Magadh Traders**, whose delay adds no peak gap.
@@ -449,7 +449,7 @@ Run this on a fresh full QA workspace before changing the fixture.
    additional gap matches. Press **Back** and check the selection and 60-day
    range. Choose **Mithila Distributors → View invoices** and confirm one
    pending match. **Back** should restore Mithila.
-4. Continue back through Cash flow to the manual scenario and the original
+4. Continue back through Insights to the manual scenario and the original
    payment list. Check that 17 days and the Koshi search remain. Verify the
    actual balance and payment dates have stayed the same.
 
@@ -460,7 +460,7 @@ Use a freshly seeded workspace and keep the dates unchanged. Run
 the local API running. The script checks these expectations automatically.
 Each invocation makes a new test account. Keep its credentials private.
 
-1. Open **Insights → Payment risk → Run analysis**. **Key pair** should
+1. Open **Insights → Payment risk → Combined delays**. **Key pair** should
    show Ganga Retail and Magadh Traders. Both receipts move 15 days.
    Staff wages lose ₹60,000 of coverage on day 8. Utilities lose another
    ₹30,000 on day 15. The peak cash gap is ₹90,000.
@@ -493,3 +493,26 @@ Each invocation makes a new test account. Keep its credentials private.
 5. For an independent check, run the [offline benchmark](ITERATION_5.md#offline-validation).
    Compare its results with the benchmark table. A single QA workspace
    has different history and should not be expected to match that table.
+
+## Iteration 5.5
+
+Use a fresh full QA workspace. Complete the earlier checks before saving bills.
+
+1. Open **Insights**. Compare **On schedule** with **If customers pay late**.
+   In the original fixture, the spending limit today falls from ₹20,000
+   to ₹0. Staff wages face a ₹60,000 gap on day 8. Select Ganga Retail
+   to inspect what to request and by when. Use **Back** to return.
+2. Select **Plan a budget**. Try ₹65,000 due today with ₹5,000 set aside.
+   Use the suggested later date. The payment should fit from that date
+   and the earlier shortfall should still be visible.
+3. Switch to **On schedule**, set today as the first date and test three
+   monthly payments of ₹40,000. Reduce to the suggested amount. Check
+   **Customers**, then return to **Budget planner**. The inputs should remain.
+4. Continue to the form. Verify amount, date, reserve, scenario and months.
+   Confirm no bill was added. Cancel or complete the name and category,
+   then save once. Three planned bills should appear. The account balance
+   stays unchanged and the forecast refreshes.
+5. Edit one unpaid bill. Changing its amount should replace that bill in the
+   preview while keeping the other months. Cancel to leave the schedule intact.
+6. With insufficient history, verify the fixed-delay options still work.
+   In the public demo, verify the planner works without a save action.

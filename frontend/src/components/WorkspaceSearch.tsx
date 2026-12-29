@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronRight, Search, X, Users, ShieldQuestion, ChartColumn } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Search, X, Users, Wallet, ShieldQuestion, ChartColumn } from "lucide-react";
 import { workspaceClient, type FinancialRecord, type RecordKind } from "../services/workspaceApi";
 import { initialQuery, selectRecords, recordName, dateFields, recordAmount, type Query } from "../lib/recordQuery";
 import { currency, formatDate } from "../lib/format";
@@ -14,6 +14,7 @@ type Props = {
 const kinds: RecordKind[] = ["expected-payments", "budgets", "transactions", "accounts"];
 const reports = [
   { label: "Payment risk", icon: ShieldQuestion, tags: "delay late prediction shortage" },
+  { label: "Budget planner", icon: Wallet, tags: "afford spending reserve delay budget limit" },
   { label: "Customers", icon: Users, tags: "overdue history invoice" },
   { label: "Cash flow", icon: ChartColumn, tags: "spending category expenses analytics" },
 ] as const;

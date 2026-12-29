@@ -2,6 +2,8 @@ import WorkspaceSearch from "./WorkspaceSearch";
 import RiskReviewPanel from "./RiskReviewPanel";
 import TransactionMatch from "./TransactionMatch";
 import { Activity as AuditTrail, Alerts, OperationForm, type Operation } from "./Operations";
+import { BillCheck } from "./DelayPlanner";
+import type { BudgetDraft } from "../lib/delayBudget";
 import Insights from "./Insights";
 import { type Query } from "../lib/recordQuery";
 import { useSectionNavigation } from "./useSectionNavigation";
@@ -11,7 +13,8 @@ import CategoryField from "./CategoryField";
 import BudgetReview from "./BudgetReview";
 import { ExtensionLimit, BillLocks, PaymentPlan } from "./PaymentPlan";
 import RecordList from "./RecordList";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useImperativeHandle, type Ref, useRef, useState, type FormEvent } from "react";
+import { flushSync } from "react-dom";
 import axios from "axios";
 import {
   ArrowRight,
@@ -29,6 +32,8 @@ import { Overview, WorkspaceHeading, CashSchedule } from "./Overview";
 import "./WorkspaceApp.css";
 
 type Page = WorkspacePage;
+type Proposal = { draft: BudgetDraft; saved: () => void };
+type BudgetEditor = { propose: (proposal:Proposal) => void };
 const navigation = workspaceNavigation;
 const kinds: RecordKind[] = ["accounts", "transactions", "expected-payments", "budgets"];
 function today() {
@@ -56,6 +61,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   const { page, navigate, presets, renderSection, resetSections, insightView, switchInsight, openInsight, back, previous, review } = useSectionNavigation<Page>("Overview");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const budgetEditor = useRef<BudgetEditor>(null);
   const [revision, setRevision] = useState(0);
   const updates = useRef<BroadcastChannel | null>(null);
   useEffect(() => {
@@ -141,7 +147,8 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
           risk={() => openInsight("Insights", "Payment risk")}>{alerts}</WorkspaceHeading>
         {error && <div className="ws-alert" role="alert">{error}</div>}
         {kinds.map(kind => renderSection(kind,
-          <Records canAdjust={org?.role !== "viewer"} preset={presets[kind]} token={token} orgId={orgId} kind={kind}
+          <Records editor={kind === "budgets" ? budgetEditor : undefined}
+            canAdjust={org?.role !== "viewer"} preset={presets[kind]} token={token} orgId={orgId} kind={kind}
             revision={revision} onChange={refreshWorkspace} onNavigate={navigate} />))}
         {renderSection("Overview", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
         {renderSection("Forecast", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} forecast />)}
@@ -149,6 +156,11 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
           revision={revision} orgId={orgId} token={token}/>}
         {renderSection("Decision Lab", <Decision writable={org?.role !== "viewer"} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
         {renderSection("Insights", <Insights view={insightView} setView={switchInsight}
+          createBudget={(draft, saved) => {
+            // Mount the existing lazy editor before handing it the proposal.
+            flushSync(() => navigate("budgets"));
+            budgetEditor.current?.propose({ draft, saved });
+          }}
           reviewPayment={item => navigate("Decision Lab", undefined, item)} writable={org?.role !== "viewer"} dark={dark} onNavigate={navigate} token={token} orgId={orgId} revision={revision} />)}
         {renderSection("Profile", <section className="panel ws-card ws-form">
           <h2>Account details</h2><p>{identity.full_name}</p><p>{identity.email}</p>
@@ -173,7 +185,8 @@ function Balances({ accounts }: { accounts: { id: number; name: string; balance:
 
 type Account = FinancialRecord & { id: number; name: string; balance: number | string };
 
-function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, onNavigate }: {
+function Records({ editor, canAdjust, preset, token, orgId, kind, revision, onChange, onNavigate }: {
+  editor?: Ref<BudgetEditor>;
   canAdjust: boolean; preset?: Query; token: string; orgId: number; kind: RecordKind; revision: number;
   onChange: () => void; onNavigate: (page: Page) => void;
 }) {
@@ -196,6 +209,7 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
   const [recurring, setRecurring] = useState(false);
   const [partial, setPartial] = useState(false);
   const [total, setTotal] = useState("");
+  const [plan, setPlan] = useState<Omit<BudgetDraft, "cost" | "timing"> & { timing?: BudgetDraft["timing"] }>({ due: today(), months: 3, reserve: "" });
   const isBill = kind === "budgets";
   const isReceipt = kind === "expected-payments";
   const finalStatus = isBill ? "paid" : "received";
@@ -222,18 +236,33 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
     });
     return () => { active = false; };
   }, [token, orgId, kind, revision]);
-  function open(record: FinancialRecord | null, settle = false) {
+  const [queued, queue] = useState<Proposal>();
+  const afterSave = useRef<Proposal["saved"]>(undefined);
+  function open(record: FinancialRecord | null, settle = false, incoming?: Proposal) {
+    const proposal = incoming?.draft;
+    afterSave.current = incoming?.saved;
+    if (incoming) queue(undefined);
+    setPlan(proposal ? { ...proposal, months:proposal.months > 1 ? proposal.months : 3 }
+      : {due:String(record?.due_date ?? today()), months:3, reserve:""});
     setAdjusting(null); setOperation(undefined);
     setEditing(record); setDirection(String(record?.transaction_type ?? "inflow"));
     setPaymentStatus(settle ? finalStatus : String(record?.status ?? (isBill ? "planned" : "pending")));
     setPostingKey(crypto.randomUUID());
-    setRecurring(record?.is_recurring === true);
+    setRecurring(proposal ? proposal.months > 1 : record?.is_recurring === true);
     setPartial(false);
-    setTotal(String(record?.planned_amount ?? record?.amount ?? ""));
+    setTotal(String(proposal?.cost ?? record?.planned_amount ?? record?.amount ?? ""));
     window.scrollTo(0, 0);
     setSelectedCategory(String(record?.category ?? ""));
     setError(""); setNotice(""); setShowForm(true);
   }
+  useImperativeHandle(editor, () => ({
+    propose(incoming) {
+      window.scrollTo(0, 0);
+      if (showForm || operation || busy) queue(incoming);
+      else open(null, false, incoming);
+    },
+  }));
+
   function openAdjustment(account: FinancialRecord) {
     setShowForm(false); setEditing(null); setAdjusting(account);
     setPostingKey(crypto.randomUUID()); setError(""); setNotice("");
@@ -290,6 +319,8 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
       const path = `/workspaces/${orgId}/${kind}`;
       const saved = editing ? await api.put(`${path}/${editing.id}`, data) : await api.post(path, data);
       const balance = Number(saved.data.remaining_amount);
+      afterSave.current?.();
+      afterSave.current = undefined;
       setShowForm(false); setEditing(null);
       setNotice(posting ? `Transaction recorded. ${balance ? currency(balance) + " outstanding." : "Fully settled."}`
         : Number(data.months) > 1 ? `${data.months} monthly bills scheduled.` : "Record saved.");
@@ -350,6 +381,10 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
           const f = e.target.files?.[0]; if (f) void importCsv(f); e.target.value = "";
         }} /></label>}
     </div>
+    {queued && <div className="ws-notice">Proposal for {currency(queued.draft.cost)} · {formatDate(queued.draft.due)}.
+      {showForm || operation ? " Finish or cancel the current form first." :
+        <button className="ws-link" disabled={busy} onClick={() => open(null, false, queued)}>Use proposal</button>}
+      <button className="ws-link" onClick={() => queue(undefined)}>Discard proposal</button></div>}
     {error && <div className="ws-alert" role="alert">{error}</div>}
     {notice && <div className="ws-notice" role="status">{notice}</div>}
     {kind === "transactions" && <>
@@ -411,7 +446,7 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
           <CategoryField token={token} orgId={orgId} movement="outflow"
             value={selectedCategory} onChange={setSelectedCategory}/>
           <label>Amount (₹)<input name="planned_amount" type="number" min="0.01" step="0.01" value={total} onChange={e => setTotal(e.target.value)} required /></label>
-          <label>Due date<input name="due_date" type="date" defaultValue={value("due_date",today())} required /></label>
+          <label>Due date<input name="due_date" type="date" value={plan.due} onChange={e=>setPlan({...plan,due:e.target.value})} required /></label>
           <label>Priority<select name="priority" defaultValue={value("priority","normal")}>
             {["normal","high","critical","optional"].map(p => <option key={p}>{p}</option>)}</select></label>
           <label>Schedule<select name="is_recurring" value={String(recurring)} onChange={e => setRecurring(e.target.value === "true")}>
@@ -421,10 +456,14 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
             if (!editing && e.target.value !== "planned") setRecurring(false);
           }}><option value="planned">Planned</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option></select></label>
           {monthsEnabled && <>
-            <label>Monthly bills (including this one)<input type="number" name="months" min="2" max="12" step="1" required defaultValue="3"/></label>
+            <label>Monthly bills (including this one)<input type="number" name="months" min="2" max="12" step="1" required value={plan.months || ""} onChange={e=>setPlan({...plan, months:Number(e.target.value)})}/></label>
             <p className="ws-help">Each month gets its own bill. You can pay or edit each one separately.</p>
           </>}
         </>}
+        {isBill && !prior && paymentStatus === "planned" &&
+          <BillCheck key={postingKey} token={token} orgId={orgId} revision={revision} replaceBill={editing ? Number(editing.id) : undefined}
+            draft={{...plan,cost:total,months:monthsEnabled ? plan.months : 1}}
+            change={update => { if (update.cost !== undefined) setTotal(update.cost); setPlan({...plan,...update}); }}/>}
         {previousHistory && <p className="ws-help">Historical record. Changes here do not move money or modify past transactions.</p>}
         {posting && <fieldset className="posting-box">
           <legend>{isBill ? "Payment details" : "Receipt details"}</legend>

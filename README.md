@@ -6,9 +6,9 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
-## Iteration 5.4 · Payment predictions and cash overview
+## Iteration 5.5 · Plan spending around late payments
 
-Use branch `feature/iteration-5-4`. This update uses the existing
+Use branch `feature/iteration-5-5`. This update uses the existing
 Iteration 5 schema. If still on Iteration 4.5, stop the API and
 [back up and migrate your local database](docs/ITERATION_5.md#local-update-on-windows)
 to `c518af09e326` for saved predictions.
@@ -19,8 +19,15 @@ Start both servers. The demo and signed-in workspace share a cash overview.
 - Use **Search workspace** or **Ctrl+K** (**Cmd+K** on Mac) to find a
   customer, bill, transaction, account or report. Use **Back** to return
   to a previous search or draft.
-- Open **Payment risk → Run analysis** and use the report shortcuts to
-  compare combined delays, customers, cash scenarios and prediction quality.
+- **Insights → Payment risk** now opens a read-only preview. Compare the
+  first shortfall, recovery date and spending limit under different delays.
+  Choose an invoice to see its impact. Use **Run analysis** to start
+  tracking predictions in a writable workspace.
+- In **Budget planner**, test a one-time expense or monthly series with a
+  cash reserve. Transfer it to **Budgets & bills** for review. Only saving
+  the form creates bills. [Try the walkthrough](docs/TEST_DATA.md#iteration-55).
+- Use the report tabs for individual customers, combined delays, cash
+  simulations and prediction quality. Cash flow and Customers remain available.
 - Open **Prediction quality** to see why a method was chosen, how often
   each risk group paid late and whether a simpler estimate did better.
   [Run the offline comparison](docs/ITERATION_5.md#offline-validation)

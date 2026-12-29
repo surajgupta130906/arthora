@@ -5,6 +5,21 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 5.5 · Insights and budget planning
+
+Branch `feature/iteration-5-5` follows 5.4. It uses the existing forecast,
+risk and bill endpoints. No migration, package install or deployment change.
+
+- Payment risk starts with the first gap, cash recovery, missing receipt
+  and spending limit. The customer list shows risk, days late if delayed,
+  invoice dates and additional cash needed for individual delays.
+- Insights and planned bill forms share the same budget check. A proposal
+  can include up to 12 months and a reserve. Earlier gaps remain visible.
+  Neither changing a scenario nor transferring a draft writes to the ledger.
+- [Calculation assumptions](ITERATION_5.md#planning-a-budget) and
+  [local checklist](TEST_DATA.md#iteration-55). Results depend on complete,
+  current records and eventual collection. Real-business validation is pending.
+
 ## Iteration 5.4 · Checking payment predictions
 
 Branch `feature/iteration-5-4` builds on 5.3. No new migration or package

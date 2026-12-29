@@ -4,17 +4,17 @@
 
 Stop the API. From the original project folder, check for uncommitted changes
 before switching branches. If the branch already exists, use
-`git switch feature/iteration-5-4` followed by `git pull --ff-only`.
+`git switch feature/iteration-5-5` followed by `git pull --ff-only`.
 
 ```powershell
 Set-Location "$HOME\Projects\working-capital-engine"
 git status --short
 git fetch origin
-git switch --track origin/feature/iteration-5-4
+git switch --track origin/feature/iteration-5-5
 ```
 
 If the local database is already on `c518af09e326`, restart the API and
-frontend. Iterations 5.2 through 5.4 have no migrations. For older local schemas, continue
+frontend. Iterations 5.2 through 5.5 have no migrations. For older local schemas, continue
 with the backup and migration steps below.
 
 Back up the local database outside the repository. This uses the MySQL client
@@ -178,6 +178,34 @@ unresolved outcomes out of scoring. Check both scores for settlement bias.
 For standalone experiments, `python train_delay_model.py` still writes a
 local joblib artifact. Workspace inference uses database JSON. Never load
 an untrusted joblib file.
+
+## Planning a budget
+
+Open **Insights → Budget planner**. Choose a receipt scenario, amount, first
+due date, frequency and cash to keep aside. The same preview appears when
+adding or editing a planned bill. Select **Continue to budget form** to fill
+in the amount, date and schedule. Review the name, category and priority,
+then save. The scenario and reserve are planning inputs only.
+
+- **If customers pay late** uses each scored invoice’s estimated arrival
+  if late, even when its individual probability is low. Unscored receipts
+  keep their scheduled dates. The 7, 15 and 90 day tests shift all pending
+  receipts. With pending receipts and no predictions the preview starts
+  with 15 days. Use **On schedule** for comparison.
+- The chart compares closing balances at event dates. The horizontal
+  spacing is by event. Receipts precede bills on the same date. A recovery
+  is the first non-negative closing balance after a shortfall. A later
+  shortfall can occur. Expand the dates to check each one.
+- For each date from the first proposed payment, subtract the reserve
+  from cash after existing commitments and divide by the number of proposed
+  payments due so far. The lowest result, rounded down to paise and
+  floored at zero, is the limit per bill. An edit removes the old bill
+  before adding the proposed amount. Monthly dates retain the original
+  day when possible and otherwise use the last day of the month.
+- A suggested later start requires enough remaining cash for the full
+  proposal and reserve through the rest of the recorded schedule. For a
+  series this is conservative. Earlier shortfalls still need attention.
+  Unrecorded spending, nonpayment and intra-day timing can change the result.
 
 ## Cash scenarios and monitoring
 

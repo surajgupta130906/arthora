@@ -1,13 +1,14 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { ArrowRight, ChartColumn, Users, ShieldQuestion } from "lucide-react";
-import axios from "axios";
-import { riskFailure } from "../lib/riskError";
-import { workspaceClient } from "../services/workspaceApi";
+import { useState, type ReactNode } from "react";
+import { ArrowRight, ChartColumn, Users, ShieldQuestion, Wallet } from "lucide-react";
+import { useReport } from "../lib/useReport";
 import { currency, formatDate } from "../lib/format";
 import { customerQuery, expenseQuery, initialQuery, type Query } from "../lib/recordQuery";
+import DelayPlanner from "./DelayPlanner";
+import { useBudgetInputs } from "../lib/useBudgetInputs";
+import type { BudgetDraft } from "../lib/delayBudget";
 import PredictionQuality from "./PredictionQuality";
 import JointRiskPanel from "./JointRiskPanel";
-import type { Intelligence, JointCase, JointRisk } from "../types/finance";
+import type { Forecast, Intelligence, JointCase, JointRisk } from "../types/finance";
 import type { WorkspacePage } from "./workspaceNavigation";
 import type { InsightView, RiskReview } from "./useSectionNavigation";
 import PaymentActions from "./PaymentActions";
@@ -35,50 +36,41 @@ type Report = {
   monthly: (Totals & { month: string; categories: Category[] })[];
   unusual: { id: number; category: string; date: string; amount: number; median: number }[];
 };
-type Risk = { tracking_unavailable?: "migration_required" } & ((Omit<Intelligence, "data_source"> & { status?: "estimated"; limitations?: string })
+export type Risk = { tracking_unavailable?: "migration_required" } & ((Omit<Intelligence, "data_source"> & { status?: "estimated"; limitations?: string })
   | { status: "insufficient_data"; joint?: JointRisk | null; history_count: number; reason: string });
 type Navigate = (page: WorkspacePage, query?: Query) => void;
-const views = { "Cash flow": ChartColumn, Customers: Users, "Payment risk": ShieldQuestion };
+const views = { "Payment risk": ShieldQuestion, "Budget planner": Wallet, Customers: Users, "Cash flow": ChartColumn };
 type View = keyof typeof views;
 
-function useReport<T>(token: string, path: string, revision: number, request: number, track = false) {
-  const [result, setResult] = useState<{ path: string; revision: number; request: number; data?: T; error?: string }>();
-  useEffect(() => {
-    if (!request) return;
-    const controller = new AbortController();
-    const key = { path, revision, request };
-    workspaceClient(token).request<T>({ url: path, method: track ? "post" : "get", signal: controller.signal })
-      .then(({ data }) => { if (!controller.signal.aborted) setResult({ ...key, data }); })
-      .catch(error => {
-        if (controller.signal.aborted) return;
-        const failure = axios.isAxiosError(error)
-          ? riskFailure(error.response?.status, error.code, error.response?.headers["x-risk-error"])
-          : "Unable to read the analysis response.";
-        setResult({ ...key, error: failure });
-      });
-    return () => controller.abort();
-  }, [token, path, revision, request, track]);
-  return result?.path === path && result.revision === revision && result.request === request ? result : undefined;
-}
-
-export default function Insights({ token = "", orgId, revision = 0, writable = false, dark, onNavigate, view, setView, reviewPayment }: {
+export default function Insights({ token = "", orgId, revision = 0, writable = false, dark, onNavigate, view, setView, reviewPayment, createBudget }: {
+  createBudget?: (draft:BudgetDraft, saved:()=>void)=>void;
   view: InsightView; setView: (view: InsightView) => void; reviewPayment: (item: RiskReview) => void;
   token?: string; orgId?: number; revision?: number; writable?: boolean; dark: boolean; onNavigate: Navigate;
 }) {
+  const inputs = useBudgetInputs();
   const [choice, choose] = useState<JointCase>();
   const [selected, select] = useState<number>();
   const [days, setDays] = useState(30);
   const [retry, setRetry] = useState(1);
   const [horizon, setHorizon] = useState(30);
-  const [runs, setRuns] = useState(orgId ? 0 : 1);
+  const [runs, setRuns] = useState(0);
   const path = orgId ? "/workspaces/" + orgId : "/demo";
   const report = useReport<Report>(token, path + "/insights", revision, retry);
-  const risk = useReport<Risk>(token, path + (orgId ? "/risk-intelligence" : "/intelligence"), revision, runs, !!orgId && writable);
+  const risk = useReport<Risk>(token, path + (orgId ? "/risk-intelligence" : "/intelligence"), revision, runs + 1, runs > 0 && !!orgId && writable);
+  const schedule = useReport<Forecast>(token, path + "/forecast", revision, retry);
   if (!report) return <p role="status">Loading business insights…</p>;
   const data = report.data;
   if (!data) return <div className="ws-alert" role="alert">Couldn’t load insights.
     <button className="ws-link" onClick={() => setRetry(n => n + 1)}>Try again</button></div>;
 
+  const analysis = risk?.data;
+  const model = analysis && analysis.status !== "insufficient_data" ? analysis : undefined;
+  const reports: InsightView[] = ["Payment risk"];
+  if (model) reports.push("By customer");
+  if (analysis?.joint) reports.push("Combined delays");
+  if (model) reports.push("Cash scenarios", "Prediction quality");
+  const riskView = view !== "Cash flow" && view !== "Customers" && view !== "Budget planner";
+  const overview = riskView && (!reports.includes(view) || view === "Payment risk");
   const overdue = data.receipts.pending.filter(p => p.days_until_due < 0).length;
   function openPayments(name: string, status: "pending" | "received") {
     onNavigate("expected-payments", customerQuery(name, status));
@@ -88,14 +80,16 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
       <div className="ins-options" role="group" aria-label="Insight sections">
         {(Object.keys(views) as View[]).map(label => {
           const Icon = views[label];
-          return <button key={label} aria-pressed={view === label} onClick={() => setView(label)}>
+          return <button key={label} aria-pressed={label === "Payment risk" ? riskView : view === label} onClick={() => setView(label)}>
             <Icon size={16}/>{label}{label === "Customers" && overdue > 0 && <b aria-label={overdue + " overdue"}>{overdue}</b>}
           </button>;
         })}
       </div>
       {view === "Cash flow" ? <div className="ins-options" role="group" aria-label="Time period">
         {[7, 30, 90].map(n => <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>{n} days</button>)}
-      </div> : <span className="ws-help">As of {formatDate(data.as_of)}</span>}
+      </div> : <div className="ws-actions"><span className="ws-help">{orgId ? "As of " : "Fictional data · "}{formatDate(data.as_of)}</span>
+        {riskView && orgId && <button className="ws-secondary" disabled={!risk} onClick={() => setRuns(n => n + 1)}>
+          {!risk ? "Analysing…" : runs ? "Run again" : "Run analysis"}</button>}</div>}
     </div>
     <div hidden={view !== "Cash flow"}>
       <CashFlow key={days} period={data.periods[days]} data={data} dark={dark} navigate={onNavigate}/>
@@ -103,47 +97,50 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
     <div hidden={view !== "Customers"}>
       <Customers receipts={data.receipts} open={openPayments}/>
     </div>
-    {view === "Payment risk" && <section className="ins-stack">
-      <div className="panel ws-card">
-        <div className="ins-tools">
-          <div><h2>Could late payments leave you short?</h2>
-            <p className="ws-help">{orgId ? "Test payment delays against your current cash and scheduled bills." :
-              "Demo estimates use fictional payment history and assumed issue dates."}</p></div>
-          {orgId && <button className="ws-primary" disabled={!!runs && !risk} onClick={() => setRuns(n => n + 1)}>
-            {runs && !risk ? "Analysing…" : risk?.data?.status === "estimated" ? "Run again" : "Run analysis"}</button>}
-        </div>
-        {orgId && risk?.data?.status !== "estimated" && <div>
-          <strong>{data.receipts.dated_count} dated receipts · Minimum 30</strong>
-          {data.receipts.dated_count < 30 && <progress max={30} value={data.receipts.dated_count} aria-label="Minimum payment history"/>}
-          <p className="ws-help">Record the invoice issue date, due date and actual receipt date. The model needs both late and on-time payments across different dates.</p>
-          {writable && !risk?.data?.tracking_unavailable && <p className="ws-help">Running analysis saves the model and tracks first predictions as your records change. Your balances stay unchanged.</p>}
-        </div>}
-        {runs > 0 && !risk && <p role="status">Testing different payment dates…</p>}
-        {risk?.data?.tracking_unavailable === "migration_required" && <p className="ws-alert" role="status">
-          <strong>Preview only · Tracking unavailable</strong> The risk tables are missing. Back up the database and
-          apply the Iteration 5 migration (c518af09e326) to save models and track predictions.
-        </p>}
-        {risk && !risk.data && <p role="alert">{risk.error} <button className="ws-link" onClick={() => setRuns(n => n + 1)}>Try again</button></p>}
-        {risk?.data?.status === "insufficient_data" && <p role="status">{risk.data.reason}</p>}
-        {(!risk?.data || risk.data.status === "insufficient_data") && <div className="ws-actions"><button className="ws-secondary" onClick={() => onNavigate("expected-payments")}>Review customer payments</button>
-          <button className="ws-link" onClick={() => onNavigate("Decision Lab")}>Test a delay manually →</button></div>}
-      </div>
-      {risk?.data && risk.data.status !== "insufficient_data" && <div className="risk-jumps" role="group" aria-label="Jump to risk report">
-        {[...(risk.data.joint ? [["combined", "Combined delays"]] : []), ["invoices", "By customer"],
-          ["simulation", "Cash scenarios"], ["quality", "Prediction quality"]].map(([id, text]) =>
-          <button key={id} onClick={() => {
-            const target = document.getElementById("risk-" + id);
-            target?.focus({preventScroll: true});
-            target?.scrollIntoView({block:"start"});
-          }}>{text}</button>)}
+    {(riskView || view === "Budget planner") && <section className="ins-stack">
+      {riskView && reports.length > 1 && <div className="dp-nav" role="group" aria-label="Payment reports">
+        {reports.map(id => <button key={id} aria-pressed={id === "Payment risk" ? overview : view === id}
+          onClick={() => setView(id)}>{id === "Payment risk" ? "At a glance" : id}</button>)}
       </div>}
-      {risk?.data?.joint && <JointRiskPanel joint={risk.data.joint} choice={choice} choose={choose}
-        simulation={risk.data.status === "insufficient_data" || !risk.data.payments.length ? undefined : risk.data.liquidity}
-        revision={revision} review={reviewPayment}/>}
-      {risk?.data && risk.data.status !== "insufficient_data" && <>
-        <PaymentActions pending={data.receipts.pending} risk={risk.data} selected={selected} select={select}
-          open={name => openPayments(name, "pending")} review={reviewPayment} revision={revision}/>
-        <RiskResults dark={dark} horizon={horizon} setHorizon={setHorizon} risk={risk.data} navigate={onNavigate}/></>}
+      {analysis?.tracking_unavailable === "migration_required" && <p className="ws-alert" role="status">
+        <strong>Preview only · Tracking unavailable</strong> Back up the database and apply the Iteration 5 migration (c518af09e326) to save models and track predictions.
+      </p>}
+      {!risk && <p role="status">Testing payment dates…</p>}
+      {risk?.error && <p role="alert">{risk.error} Fixed delay tests remain available. <button className="ws-link" onClick={() => setRuns(n => n + 1)}>Try again</button></p>}
+      {analysis?.status === "insufficient_data" && <div className="dp-history">
+        <strong>Using fixed delays · {data.receipts.dated_count} dated receipts</strong>
+        <details><summary>How do I unlock customer predictions?</summary>
+          <p>{analysis.reason}</p>
+          {data.receipts.dated_count < 30 && <progress max={30} value={data.receipts.dated_count} aria-label="Minimum payment history"/>}
+          <p>Record issue, due and actual receipt dates for at least 30 payments, including both late and on-time outcomes across different dates.</p>
+          <div className="ws-actions"><button className="ws-link" onClick={() => onNavigate("expected-payments")}>Review customer payments →</button>
+            <button className="ws-link" onClick={() => onNavigate("Decision Lab")}>Test a delay manually →</button></div>
+        </details>
+      </div>}
+      {(overview || view === "Budget planner") && <>
+        {!schedule && <p role="status">Loading the bill schedule…</p>}
+        {schedule?.error && <p role="alert">Cash schedule unavailable. <button className="ws-link" onClick={() => setRetry(n => n + 1)}>Try again</button></p>}
+        {schedule?.data && risk && <DelayPlanner inputs={inputs} forecast={schedule.data} impacts={model?.impacts} risk={model}
+          pending={data.receipts.pending} planner={view === "Budget planner"} create={writable && createBudget ? draft => createBudget(draft, () => {
+            inputs.setCost(current => current === draft.cost ? "" : current);
+          }) : undefined}
+          plan={() => setView("Budget planner")} inspect={id => {
+            if (model) { select(id); setView("By customer"); }
+            else openPayments(data.receipts.pending.find(p => p.id === id)!.name, "pending");
+          }}
+          detailLabel={analysis?.joint ? "Compare delays" : model && model.payments.length ? "Check invoices" : "View forecast"}
+          detail={() => analysis?.joint ? setView("Combined delays") : model && model.payments.length ? setView("By customer") : onNavigate("Forecast")}/>}
+      </>}
+      {view === "Combined delays" && analysis?.joint && <JointRiskPanel joint={analysis.joint} choice={choice} choose={choose}
+        simulation={model?.payments.length ? model.liquidity : undefined} revision={revision} review={reviewPayment}/>}
+      {view === "By customer" && model && <PaymentActions pending={data.receipts.pending} risk={model} selected={selected} select={select}
+        open={name => openPayments(name, "pending")} review={reviewPayment} revision={revision}/>}
+      {view === "Cash scenarios" && model && <RiskResults dark={dark} horizon={horizon} setHorizon={setHorizon} risk={model} navigate={onNavigate}/>}
+      {view === "Prediction quality" && model && <PredictionQuality risk={model}/>}
+      {overview && <p className="ws-help">{!orgId ? "Demo estimates use fictional payment history and assumed issue dates."
+        : writable && !analysis?.tracking_unavailable ? runs && model ? "Tracking is active. Changes to your records refresh the analysis."
+          : "Read-only preview. Run analysis to save the model and track first predictions as records change. Balances stay unchanged."
+        : "Preview only. Your records stay unchanged."}</p>}
     </section>}
   </div>;
 }
@@ -341,6 +338,6 @@ function RiskResults({ risk, navigate, horizon, setHorizon, dark }: {
         <button className="ws-secondary" onClick={() => navigate("Forecast")}>Open cash forecast</button>
       </div>
     </section>
-    <PredictionQuality risk={risk}/>
+
   </>;
 }

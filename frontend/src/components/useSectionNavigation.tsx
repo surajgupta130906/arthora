@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Query } from "../lib/recordQuery";
 import { WorkspaceSection } from "./AppShell";
 
-export type InsightView = "Cash flow" | "Customers" | "Payment risk";
+export type InsightView = "Cash flow" | "Customers" | "Payment risk" | "Budget planner" | "By customer" | "Combined delays" | "Cash scenarios" | "Prediction quality";
 export type RiskReview = {
   revision: number;
   payments: { id: number; name: string; days: number; scheduled: string; amount: number }[];
@@ -11,7 +11,7 @@ type Presets<T extends string> = Partial<Record<T, Query>>;
 
 export function useSectionNavigation<Page extends string>(initial: Page) {
   type Entry = { page: Page; insightView: InsightView; review?: RiskReview; top: number; presets: Presets<Page> };
-  const start: Entry = { page: initial, insightView: "Cash flow", top: 0, presets: {} };
+  const start: Entry = { page: initial, insightView: "Payment risk", top: 0, presets: {} };
   const [current, setCurrent] = useState(start);
   const [trail, setTrail] = useState<Entry[]>([]);
   const [visited, setVisited] = useState(() => new Set([initial]));
@@ -42,7 +42,7 @@ export function useSectionNavigation<Page extends string>(initial: Page) {
   }
 
   function switchInsight(view: InsightView) {
-    if (insightView !== view) visit({ ...current, insightView: view, top: window.scrollY });
+    if (insightView !== view) visit({ ...current, insightView: view, top: 0 });
   }
 
   function back() {
