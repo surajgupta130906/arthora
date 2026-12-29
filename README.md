@@ -8,10 +8,16 @@ The current local development checkpoint is documented in
 
 ## Iteration 5 · Payment and cash risk
 
-Use branch `feature/iteration-5`. Stop the API and [back up and migrate your local
-database](docs/ITERATION_5.md#local-update-on-windows) to `c518af09e326`.
+Use branch `feature/payment-risk-actions`. This update uses the existing
+Iteration 5 schema. If still on Iteration 4.5, stop the API and
+[back up and migrate your local database](docs/ITERATION_5.md#local-update-on-windows)
+to `c518af09e326` for saved predictions.
 Start both servers. Open **Insights → Payment risk → Run analysis**.
 
+- Select an invoice to see which bills a delay could affect and how much
+  to request by each deadline. Each estimate moves one receipt at a time.
+- Choose **Review in Decision Lab** to compare options without changing
+  your manual scenario. Use **Back** to return to your previous view.
 - Explore scheduled and simulated cash for 7, 30 or 60 days. Select a date
   on the chart to compare its typical balance and range with the schedule.
 - Check customer delay probabilities, estimated days late, data coverage

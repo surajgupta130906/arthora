@@ -1,3 +1,4 @@
+import RiskReviewPanel from "./components/RiskReviewPanel";
 import Insights from "./components/Insights";
 import { expenseQuery } from "./lib/recordQuery";
 import { useSectionNavigation } from "./components/useSectionNavigation";
@@ -85,7 +86,7 @@ export default function App() {
     () => localStorage.getItem("theme") !== "light"
   );
 
-  const { page, navigate, presets, renderSection, resetSections } = useSectionNavigation<Page>("Overview");
+  const { page, navigate, presets, renderSection, resetSections, insightView, switchInsight, back, previous, review } = useSectionNavigation<Page>("Overview");
 
   const [workspace, setWorkspace] =
     useState<Workspace | null>(null);
@@ -311,7 +312,7 @@ export default function App() {
   return (
     <div className={`application ${dark ? "dark" : "light"}`}>
       <AppShell links={navigation}
-        active={page} onNavigate={navigate} workspaceName="Sharma Enterprises"
+        active={page} onNavigate={navigate} back={back} previous={previous} workspaceName="Sharma Enterprises"
         workspaceDetail="Demo workspace" demo dark={dark} onToggleTheme={toggleTheme}
         onHome={() => { resetSections(); setEntered(false); }} onProfile={() => navigate("Profile")} profileName="Demo profile"
         onRefresh={loadWorkspace} refreshing={loading || simulating}>
@@ -472,7 +473,7 @@ export default function App() {
                     </div>
                   </section>
 
-                  <RecordList kind="transactions" key={presets.Transactions?.version} preset={presets.Transactions?.query} records={workspace.transactions.map(t => ({
+                  <RecordList kind="transactions" preset={presets.Transactions} records={workspace.transactions.map(t => ({
                     ...t, account_name: workspace.dashboard.accounts.find(a => a.id === t.account_id)?.name ?? null,
                   }))}/>
                 </>
@@ -488,7 +489,7 @@ export default function App() {
                     </div>
                   </section>
 
-                  <RecordList kind="expected-payments" key={presets["Expected Payments"]?.version} preset={presets["Expected Payments"]?.query} records={workspace.payments.map(p => ({ ...p }))}
+                  <RecordList kind="expected-payments" preset={presets["Expected Payments"]} records={workspace.payments.map(p => ({ ...p }))}
                     actions={payment => payment.status === "pending" && <button className="ws-link" disabled={simulating}
                       onClick={() => {
                         setDelays(current => ({ ...current, [Number(payment.id)]: 15 }));
@@ -601,6 +602,8 @@ export default function App() {
                 </>
               )}
 
+              {review && <RiskReviewPanel review={review} dark={dark} manual={() => navigate("Decision Lab")}
+                revision={demoRevision}/>}
               {renderSection("Decision Lab",
                 <>
                   <section className="page-heading">
@@ -672,7 +675,7 @@ export default function App() {
                       <PaymentPlan result={scenario}/>
                     </>
                   )}
-                  <p className="disclaimer">Hypothetical simulation using fictional data. Actual records remain unchanged. All delayed payments are assumed to eventually arrive, and same-day receipts precede expenses. Delays are selected manually, not predicted by machine learning.</p>
+                  <p className="disclaimer">Hypothetical simulation using fictional data. Actual records remain unchanged. All delayed payments are assumed to eventually arrive, and same-day receipts precede expenses. These manual delays are separate from the estimates in Payment risk.</p>
                 </>
               )}
 
@@ -684,7 +687,8 @@ export default function App() {
               {renderSection("Insights", <>
                 <section className="page-heading"><div><div className="eyebrow">FINANCIAL INTELLIGENCE</div>
                   <h1>Business insights</h1><p>Explore spending patterns and payment risk.</p></div></section>
-                <Insights revision={demoRevision} dark={dark} onNavigate={(target, query) => navigate(demoPages[target], query)} />
+                <Insights view={insightView} setView={switchInsight}
+                  reviewPayment={item => navigate("Decision Lab", undefined, item)} revision={demoRevision} dark={dark} onNavigate={(target, query) => navigate(demoPages[target], query)} />
               </>)}
               {renderSection("Profile", <>
                 <section className="page-heading"><div><div className="eyebrow">WORKSPACE SETTINGS</div>

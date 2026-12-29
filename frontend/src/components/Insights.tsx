@@ -7,6 +7,8 @@ import { currency, formatDate } from "../lib/format";
 import { customerQuery, expenseQuery, initialQuery, type Query } from "../lib/recordQuery";
 import type { Intelligence } from "../types/finance";
 import type { WorkspacePage } from "./workspaceNavigation";
+import type { InsightView, RiskReview } from "./useSectionNavigation";
+import PaymentActions from "./PaymentActions";
 import RiskChart from "./charts/RiskChart";
 import ExpenseChart from "./charts/ExpenseChart";
 import "./Insights.css";
@@ -18,7 +20,7 @@ type Period = {
   current: Totals; previous: Totals; categories: Category[];
   buckets: (Totals & { start: string; end: string })[];
 };
-type Receipt = {
+export type Receipt = {
   id: number; name: string; due: string; expected: string; outstanding: number;
   days_until_due: number; can_estimate: boolean;
 };
@@ -57,10 +59,11 @@ function useReport<T>(token: string, path: string, revision: number, request: nu
   return result?.path === path && result.revision === revision && result.request === request ? result : undefined;
 }
 
-export default function Insights({ token = "", orgId, revision = 0, writable = false, dark, onNavigate }: {
+export default function Insights({ token = "", orgId, revision = 0, writable = false, dark, onNavigate, view, setView, reviewPayment }: {
+  view: InsightView; setView: (view: InsightView) => void; reviewPayment: (item: RiskReview) => void;
   token?: string; orgId?: number; revision?: number; writable?: boolean; dark: boolean; onNavigate: Navigate;
 }) {
-  const [view, setView] = useState<View>("Cash flow");
+  const [selected, select] = useState<number>();
   const [days, setDays] = useState(30);
   const [retry, setRetry] = useState(1);
   const [horizon, setHorizon] = useState(30);
@@ -106,7 +109,7 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
           {orgId && <button className="ws-primary" disabled={!!runs && !risk} onClick={() => setRuns(n => n + 1)}>
             {runs && !risk ? "Analysing…" : risk?.data?.status === "estimated" ? "Run again" : "Run analysis"}</button>}
         </div>
-        {orgId && <div>
+        {orgId && risk?.data?.status !== "estimated" && <div>
           <strong>{data.receipts.dated_count} dated receipts · Minimum 30</strong>
           {data.receipts.dated_count < 30 && <progress max={30} value={data.receipts.dated_count} aria-label="Minimum payment history"/>}
           <p className="ws-help">Record the invoice issue date, due date and actual receipt date. The model needs both late and on-time payments across different dates.</p>
@@ -122,8 +125,10 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
         {(!risk?.data || risk.data.status === "insufficient_data") && <div className="ws-actions"><button className="ws-secondary" onClick={() => onNavigate("expected-payments")}>Review customer payments</button>
           <button className="ws-link" onClick={() => onNavigate("Decision Lab")}>Test a delay manually →</button></div>}
       </div>
-      {risk?.data && risk.data.status !== "insufficient_data" &&
-        <RiskResults dark={dark} horizon={horizon} setHorizon={setHorizon} risk={risk.data} pending={data.receipts.pending} navigate={onNavigate} open={openPayments}/>}
+      {risk?.data && risk.data.status !== "insufficient_data" && <>
+        <PaymentActions pending={data.receipts.pending} risk={risk.data} selected={selected} select={select}
+          open={name => openPayments(name, "pending")} review={reviewPayment} revision={revision}/>
+        <RiskResults dark={dark} horizon={horizon} setHorizon={setHorizon} risk={risk.data} navigate={onNavigate}/></>}
     </section>}
   </div>;
 }
@@ -284,14 +289,13 @@ function Customers({ receipts, open }: { receipts: Receipts; open: OpenPayments 
 }
 
 const percent = (n: number) => (100 * n).toFixed(1) + "%";
-function RiskResults({ risk, pending, navigate, open, horizon, setHorizon, dark }: {
+function RiskResults({ risk, navigate, horizon, setHorizon, dark }: {
   dark: boolean; horizon: number; setHorizon: (days: number) => void;
-  risk: Exclude<Risk, { status: "insufficient_data" }>; pending: Receipt[]; navigate: Navigate; open: OpenPayments;
+  risk: Exclude<Risk, { status: "insufficient_data" }>; navigate: Navigate;
 }) {
-  const { liquidity, evaluation, registry, monitoring, quality } = risk;
+  const { liquidity, evaluation, registry, monitoring } = risk;
   const windowRisk = liquidity.horizons[String(horizon)] ?? liquidity;
   const baseline = evaluation.selected_model === "customer-baseline-v1";
-  const scores = new Map(risk.payments.map(s => [s.payment_id, s]));
   return <>
     <section className="panel ws-card">
       <div className="ins-tools">
@@ -319,26 +323,9 @@ function RiskResults({ risk, pending, navigate, open, horizon, setHorizon, dark 
         Receipts arriving after day {horizon} are excluded from this balance.</p>}
       <p className="ws-help">Scenarios assume independent delays and eventual collection. Receipts count before bills on the same day.</p>
       <div className="ws-actions">
-        <button className="ws-primary" onClick={() => navigate("Decision Lab")}>Test a delay in Decision Lab <ArrowRight size={16}/></button>
+        <button className="ws-primary" onClick={() => navigate("Decision Lab")}>Test custom delays <ArrowRight size={16}/></button>
         <button className="ws-secondary" onClick={() => navigate("Forecast")}>Open cash forecast</button>
       </div>
-    </section>
-    <section className="panel">
-      <h2>Which payments could be late?</h2>
-      <p className="ws-help">{pending.length ? "Estimates use payment history. Overdue labels use the actual due date." : "No pending payments to assess."}</p>
-      {quality && <p className="ws-help">Scored {quality.scored} of {quality.pending} pending payments using {quality.history_count} dated receipts.
-        {Object.values(quality.excluded).some(n => n > 0) && <> Across all payments, {quality.excluded.missing_dates} lack dates, {quality.excluded.future} have future issue or receipt dates and {quality.excluded.invalid} have invalid details.</>}</p>}
-      {pending.map(p => {
-        const score = scores.get(p.id);
-        return <button className="ins-entry" key={p.id} onClick={() => open(p.name, "pending")}>
-          <span><strong>{p.name} · {currency(p.outstanding)}</strong><small>Due {formatDate(p.due)} →</small></span>
-          {p.days_until_due < 0 ? <strong className="negative">Already overdue</strong> : score ?
-            <span><strong>{percent(score.late_probability)} chance of delay</strong>
-              <span aria-hidden="true" className="risk-scale"><i style={{width: percent(score.late_probability)}}/></span>
-              <small>{score.estimated_days_if_late.toFixed(1)} days if late · {score.history_count ? percent(score.prior_late_rate) + " late across " + score.history_count + " receipts before issue" : "No customer receipts before issue"}</small>
-            </span> : <span>No estimate<small>{p.can_estimate ? "Review payment details" : "Check the invoice issue date"}</small></span>}
-        </button>;
-      })}
     </section>
     <section className="panel ws-card">
       <div className="ins-tools">

@@ -27,22 +27,33 @@ function display(field: string, value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
+type ListView = { query: Query; page: number; expanded: boolean };
+
 export default function RecordList({ records, kind, actions, preset }: {
   preset?: Query;
   records: FinancialRecord[];
   kind: RecordKind;
   actions?: (record: FinancialRecord) => ReactNode;
 }) {
-  const [query, setQuery] = useState(() => preset ?? initialQuery(kind));
-  const [page, setPage] = useState(0);
-  const [expanded, setExpanded] = useState(Boolean(preset));
+  // A drill-down receives a distinct query object. Keep previous searches
+  // and pages available when Back restores its original preset.
+  const [lists, setLists] = useState(() => new Map<Query | undefined, ListView>());
+  const view = lists.get(preset) ?? { query: preset ?? initialQuery(kind), page: 0, expanded: Boolean(preset) };
+  const { query, page, expanded } = view;
+  function change(patch: Partial<ListView>) {
+    const next = new Map(lists);
+    next.delete(preset);
+    next.set(preset, { ...view, ...patch });
+    if (next.size > 51) next.delete(next.keys().next().value);
+    setLists(next);
+  }
   const summary = useRef<HTMLDivElement>(null);
   function goToPage(number: number) {
-    setPage(number);
+    change({ page: number });
     summary.current?.focus({preventScroll: true});
     summary.current?.scrollIntoView({block: "start"});
   }
-  const update = (patch: Partial<Query>) => { setQuery({ ...query, ...patch }); setPage(0); };
+  const update = (patch: Partial<Query>) => change({ query: { ...query, ...patch }, page: 0 });
   const dateKey = dateFields[kind];
   const hasDate = records.some(r => r[dateKey]);
   const settings = config[kind];
@@ -84,7 +95,7 @@ export default function RecordList({ records, kind, actions, preset }: {
           {Object.entries(sortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
       </label>
-      <button className="ledger-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <button className="ledger-toggle" aria-expanded={expanded} onClick={() => change({ expanded: !expanded })}>
         <SlidersHorizontal size={16}/> Filters {filterCount > 0 && <b>{filterCount}</b>}
       </button>
     </div>

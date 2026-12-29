@@ -1,3 +1,4 @@
+import RiskReviewPanel from "./RiskReviewPanel";
 import TransactionMatch from "./TransactionMatch";
 import { Activity as AuditTrail, Alerts, OperationForm, type Operation } from "./Operations";
 import Insights from "./Insights";
@@ -51,7 +52,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   const [identity, setIdentity] = useState<WorkspaceIdentity | null>(null);
   const [register, setRegister] = useState(false);
   const [orgId, setOrgId] = useState<number | null>(null);
-  const { page, navigate, presets, renderSection, resetSections } = useSectionNavigation<Page>("Overview");
+  const { page, navigate, presets, renderSection, resetSections, insightView, switchInsight, back, previous, review } = useSectionNavigation<Page>("Overview");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -128,7 +129,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
 
   const org = identity.workspaces.find(w => w.id === orgId);
   return <AppShell links={navigation.map(n => ({ id: n.id, label: n.label, icon: n.icon }))}
-    active={page} onNavigate={navigate} workspaceName={org?.name ?? "Business"}
+    active={page} onNavigate={navigate} back={back} previous={previous} workspaceName={org?.name ?? "Business"}
     workspaceDetail={org?.role ?? "Business workspace"} dark={dark} onToggleTheme={onToggleTheme}
     onHome={onBack} onProfile={() => navigate("Profile")} profileName={identity.full_name}>
       <div className="page-content" key={orgId}>
@@ -145,8 +146,11 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
             revision={revision} onChange={refreshWorkspace} onNavigate={navigate} />))}
         {renderSection("Overview", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
         {renderSection("Forecast", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} forecast />)}
+        {review && <RiskReviewPanel review={review} dark={dark} manual={() => navigate("Decision Lab")}
+          revision={revision} orgId={orgId} token={token}/>}
         {renderSection("Decision Lab", <Decision writable={org?.role !== "viewer"} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
-        {renderSection("Insights", <Insights writable={org?.role !== "viewer"} dark={dark} onNavigate={navigate} token={token} orgId={orgId} revision={revision} />)}
+        {renderSection("Insights", <Insights view={insightView} setView={switchInsight}
+          reviewPayment={item => navigate("Decision Lab", undefined, item)} writable={org?.role !== "viewer"} dark={dark} onNavigate={navigate} token={token} orgId={orgId} revision={revision} />)}
         {renderSection("Profile", <section className="panel ws-card ws-form">
           <h2>Account details</h2><p>{identity.full_name}</p><p>{identity.email}</p>
           <label>Business workspace<select value={orgId} onChange={e => { resetSections(); setOrgId(Number(e.target.value)); }}>
@@ -171,7 +175,7 @@ function Balances({ accounts }: { accounts: { id: number; name: string; balance:
 type Account = FinancialRecord & { id: number; name: string; balance: number | string };
 
 function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, onNavigate }: {
-  canAdjust: boolean; preset?: { query: Query; version: number }; token: string; orgId: number; kind: RecordKind; revision: number;
+  canAdjust: boolean; preset?: Query; token: string; orgId: number; kind: RecordKind; revision: number;
   onChange: () => void; onNavigate: (page: Page) => void;
 }) {
   const [operation, setOperation] = useState<Operation>();
@@ -446,7 +450,7 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
     </section>}
     {isBill && <BudgetReview token={token} orgId={orgId} revision={revision}/>}
     {loading ? <p>Loading…</p> : !records.length ? <p className="ws-help">No records yet. Add your first {title} above.</p> :
-      <RecordList key={preset?.version} preset={preset?.query} kind={kind} records={kind === "transactions" ? records.map(r => ({
+      <RecordList preset={preset} kind={kind} records={kind === "transactions" ? records.map(r => ({
         ...r, account_name: accounts.find(a => a.id === r.account_id)?.name ?? null,
       })) : records} actions={r => {
         if (r.is_adjustment) return <span className="ws-help">Balance correction</span>;

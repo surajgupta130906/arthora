@@ -134,7 +134,16 @@ export interface CashRisk {
   closing_balance_p90: number;
 }
 
+export interface PaymentImpact {
+  scheduled: string; arrival: string; delay_days: number;
+  baseline_gap: number; peak_gap: number; extra_gap: number; lowest_balance: number;
+  affected: { id: number; name: string; priority: string; extra_short: number; date: string }[];
+  requests: { amount: number; date: string }[];
+  request_total: number; remainder: number;
+}
+
 export interface Intelligence {
+  impacts?: Record<number, PaymentImpact>;
   quality?: {
     history_count: number; pending: number; scored: number;
     excluded: { missing_dates: number; future: number; invalid: number };

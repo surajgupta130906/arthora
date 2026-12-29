@@ -1250,8 +1250,28 @@
   .application .chart-ranges button { min-width: 40px; padding: 6px 10px; }
 }
 .spending-actions { display: flex; flex-wrap: wrap; justify-content: space-between; margin-top: 8px; font-size: 13px; }
-.ledger-summary { scroll-margin-top: 10px; }
+.ledger-summary { scroll-margin-top: 90px; }
 @media(max-width: 540px) {
   .metric-label { min-height: 36px; align-items: flex-start; }
   .metric-card h2 { margin-top: 10px; }
+}
+
+/* Keep the return path available even below long reports. */
+.workspace .topbar {
+  position: sticky; top: 0; z-index: 20;
+  background: color-mix(in srgb, var(--background) 95%, transparent);
+  backdrop-filter: blur(16px);
+}
+.application .section-back {
+  display: inline-flex; flex-shrink: 0; align-items: center; gap: 5px; padding: 9px 12px;
+  font-size: 13px; font-weight: 600; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 9px;
+}
+.application .section-back:hover { border-color: var(--accent-text); color: var(--accent-text); }
+@media (max-width: 1060px) { .section-back span { display: none; } }
+@media (max-width: 540px) {
+  .workspace .topbar { gap: 6px; padding: 10px 12px; min-height: 60px; }
+  .topbar .header-actions { gap: 6px; min-width: 0; }
+  .topbar .icon-button { flex: none; }
+  .topbar .shell-profile { max-width: 85px; }
 }

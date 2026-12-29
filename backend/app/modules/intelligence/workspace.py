@@ -11,6 +11,7 @@ from app.modules.finance.service import get_expected_payments, get_transactions
 from app.modules.forecasting.router import build_forecast_events
 from app.modules.intelligence.analytics import spending_analytics
 from app.modules.intelligence.liquidity import simulate_liquidity
+from .impact import payment_impacts
 from .models import RiskModel, RiskPrediction
 from .payments import VERSION, DelayModel, Invoice, customer_key, train_delay_model
 
@@ -127,6 +128,7 @@ def workspace_risk(db, org_id: int, today: date, *, save=False, preview_only=Fal
         "registry": {"id": record.id if record else None, "trained_on": record.trained_on if record else None,
                      "version": VERSION, "reused": reused},
         "monitoring": None if preview_only else monitor(observations, history, pending),
+        "impacts": payment_impacts(opening, events, predictions, due_dates, today),
         "liquidity": simulate_liquidity(opening, events, risks, as_of=today, due_dates=due_dates),
         "limitations": "Only settled invoices train the model. Customer history is measured before issue. "
                        "Missing dates use the scheduled cash flow. Unpaid invoices may behave differently.",

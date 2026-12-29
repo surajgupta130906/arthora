@@ -1,0 +1,50 @@
+.pay-actions { grid-template-columns: minmax(0, 1fr); container-type: inline-size; overflow-wrap: anywhere; }
+.pay-actions small { display: block; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.pay-actions h3 { margin: 0; font-size: 18px; letter-spacing: -.025em; }
+.pay-grid { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 18px; align-items: start; }
+.pay-list { display: grid; gap: 8px; max-height: 520px; overflow-y: auto; padding: 2px; }
+.application .pay-list button {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 16px;
+  align-items: center; text-align: left; gap: 10px; color: var(--text); font-size: 13px;
+  border: 1px solid var(--border); border-radius: 12px; padding: 15px 12px; background: transparent;
+}
+.pay-list button:hover { background: var(--elevated); }
+.pay-list button[aria-pressed=true] {
+  border-color: var(--accent-text); background: color-mix(in srgb, var(--accent-text) 10%, transparent);
+}
+.pay-list button span:nth-child(2) { text-align: right; }
+.pay-list button small, .pay-stats b { margin-top: 5px; }
+.pay-list svg { color: var(--muted); }
+.pay-focus { padding: 19px; background: var(--elevated); border-radius: 14px; font-size: 14px; line-height: 1.5; }
+.pay-focus .ins-tools > strong { font-size: 17px; }
+.pay-date, .pay-when, .pay-advice strong {
+  display: flex; align-items: center; gap: 8px; font-weight: 600;
+}
+.pay-focus svg { flex-shrink: 0; }
+.pay-date { margin-top: 16px; }
+.pay-when { margin: 6px 0; font-weight: 400; flex-wrap: wrap; }
+.pay-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.pay-stats > div { border-radius: 10px; background: var(--surface); padding: 12px; }
+.pay-stats b { display: block; font-size: 17px; letter-spacing: -.025em; }
+.pay-bills > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding: 8px 0; }
+.pay-advice {
+  margin: 15px 0; padding: 15px; border-radius: 10px;
+  border-left: 3px solid var(--accent-text); background: color-mix(in srgb, var(--accent-text) 10%, transparent);
+}
+.pay-advice.safe { border-color: var(--green); background: color-mix(in srgb, var(--green) 7%, transparent); }
+.pay-advice small { margin-top: 7px; }
+.pay-advice p { margin-bottom: 0; }
+.pay-actions button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 0; }
+@container (max-width: 790px) {
+  .pay-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .pay-list { max-height: 225px; }
+  .application .pay-list button { padding: 11px; }
+}
+@container (max-width: 420px) {
+  .pay-focus { padding: 13px; }
+  .pay-stats { grid-template-columns: 1fr; }
+  .pay-stats > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .pay-stats b { font-size: 15px; margin: 0; }
+  .pay-focus .ws-actions button { width: 100%; }
+  .application .pay-list button { font-size: 12px; gap: 6px; }
+}

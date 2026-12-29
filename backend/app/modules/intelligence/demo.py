@@ -6,6 +6,7 @@ from functools import lru_cache
 
 from app.modules.forecasting.engine import FinancialEvent
 from app.modules.intelligence.liquidity import simulate_liquidity
+from .impact import payment_impacts
 from app.modules.intelligence.payments import Invoice, synthetic_invoices, train_delay_model
 
 
@@ -32,12 +33,14 @@ def demo_intelligence(today: date, opening: Decimal, events: list[FinancialEvent
         if invoice.due < today:
             score["late_probability"] = 1.0
         predictions.append(score)
+    due_dates = {p.id: p.due_date for p in payments}
     risks = {p["payment_id"]: (p["late_probability"], p["estimated_days_if_late"])
              for p in predictions}
     return {
         "data_source": "fictional synthetic payment history",
         "evaluation": metrics,
         "payments": predictions,
+        "impacts": payment_impacts(opening, events, predictions, due_dates, today),
         "liquidity": simulate_liquidity(opening, events, risks, simulations=500, as_of=today,
-            due_dates={p.id: p.due_date for p in payments}),
+            due_dates=due_dates),
     }

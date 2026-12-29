@@ -5,6 +5,26 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Customer payment impact and Back
+
+`feature/payment-risk-actions` builds on `fix/risk-analysis-recovery` with
+no schema change. Payment risk ranks individual invoices by increase in
+peak funding gap, then early collection needed, then likelihood of delay.
+The estimate moves one receipt across the full schedule. The chart below
+continues to simulate many receipts together over the selected horizon.
+
+The delay estimate starts at the invoice due date and rounds to whole days.
+A later expected date is respected. An overdue receipt is assumed to arrive
+no earlier than tomorrow in the delayed scenario. Same-day receipts precede
+bills. Early collection requests preserve the original bill coverage and
+avoid increasing the original peak gap. Any existing gap still needs funding.
+No customer is contacted and no bill or receipt is changed.
+
+The workspace and demo retain up to 50 navigation steps in memory including
+Insights tabs, filtered lists and Decision Lab previews. Back restores the
+previous view and scroll position. Refreshing or changing workspaces clears
+the trail. See the [walkthrough](TEST_DATA.md#customer-payment-impact).
+
 ## Iteration 5 checkpoint
 
 Branch `feature/iteration-5` follows the monthly overrun fix `c7e6e3c`.

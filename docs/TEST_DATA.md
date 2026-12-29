@@ -434,3 +434,21 @@ Use fictional data in a disposable local workspace. Verify Alembic reports
    from evaluation. The original model can be reused.
 7. Compare a second workspace with little history and the fictional demo.
    Neither should use the first workspace's private results.
+
+### Customer payment impact
+
+Run this on a fresh full QA workspace before changing the fixture.
+
+1. Search customer payments for **Koshi**. Open **Decision Lab** and enter
+   a manual delay of 17 days. Go to **Insights → Payment risk → Run analysis**.
+2. Select **Ganga Retail** and the 60-day chart. The ₹1,00,000 receipt is
+   due on day 5. A delay past day 8 leaves ₹60,000 of staff wages uncovered.
+   Check that the suggestion asks for ₹60,000 by day 8 and allows ₹40,000
+   later. Compare **Magadh Traders**, whose delay adds no peak gap.
+3. Select Ganga again. Choose **Review in Decision Lab** and verify the
+   additional gap matches. Press **Back** and check the selection and 60-day
+   range. Choose **Mithila Distributors → View invoices** and confirm one
+   pending match. **Back** should restore Mithila.
+4. Continue back through Cash flow to the manual scenario and the original
+   payment list. Check that 17 days and the Koshi search remain. Verify the
+   actual balance and payment dates have stayed the same.

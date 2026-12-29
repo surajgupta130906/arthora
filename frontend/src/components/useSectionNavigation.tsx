@@ -1,41 +1,63 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Query } from "../lib/recordQuery";
-
 import { WorkspaceSection } from "./AppShell";
 
+export type InsightView = "Cash flow" | "Customers" | "Payment risk";
+export type RiskReview = { id: number; name: string; days: number; revision: number; scheduled: string; amount: number };
+type Presets<T extends string> = Partial<Record<T, Query>>;
+
 export function useSectionNavigation<Page extends string>(initial: Page) {
-  const [page, setPage] = useState(initial);
+  type Entry = { page: Page; insightView: InsightView; review?: RiskReview; top: number; presets: Presets<Page> };
+  const start: Entry = { page: initial, insightView: "Cash flow", top: 0, presets: {} };
+  const [current, setCurrent] = useState(start);
+  const [trail, setTrail] = useState<Entry[]>([]);
   const [visited, setVisited] = useState(() => new Set([initial]));
-  const [presets, setPresets] = useState<Partial<Record<Page, { query: Query; version: number }>>>({});
   const positions = useRef(new Map<Page, number>());
+  const { page, insightView, presets, review } = current;
 
   useLayoutEffect(() => {
-    window.scrollTo({ top: positions.current.get(page) ?? 0, behavior: "instant" });
-  }, [page, presets]);
+    window.scrollTo({ top: current.top, behavior: "instant" });
+  }, [current]);
 
-  function navigate(next: Page, filter?: Query) {
-    if (next === page && !filter) return;
-    positions.current.set(page, window.scrollY);
-    if (filter) {
-      // A chart drill-down intentionally replaces only the destination list query.
-      positions.current.delete(next);
-      setPresets(previous => ({ ...previous, [next]: { query: filter, version: (previous[next]?.version ?? 0) + 1 } }));
-    }
-    if (!visited.has(next)) setVisited(previous => new Set(previous).add(next));
-    setPage(next);
+  function visit(entry: Entry) {
+    const previous = { ...current, top: window.scrollY };
+    if (!review) positions.current.set(page, previous.top);
+    setTrail(history => [...history.slice(-49), previous]);
+    if (!visited.has(entry.page)) setVisited(previous => new Set(previous).add(entry.page));
+    setCurrent(entry);
+  }
+
+  function navigate(next: Page, filter?: Query, scenario?: RiskReview) {
+    if (next === page && !filter && !scenario && !review) return;
+    const nextPresets = filter ? { ...presets, [next]: filter } : presets;
+    visit({ page: next, insightView, review: scenario, presets: nextPresets,
+      top: filter || scenario ? 0 : positions.current.get(next) ?? 0 });
+  }
+
+  function switchInsight(view: InsightView) {
+    if (insightView !== view) visit({ ...current, insightView: view, top: window.scrollY });
+  }
+
+  function back() {
+    const previous = trail.at(-1);
+    if (!previous) return;
+    if (!review) positions.current.set(page, window.scrollY);
+    setTrail(history => history.slice(0, -1));
+    setCurrent(previous);
   }
 
   function resetSections() {
     positions.current.clear();
+    setTrail([]);
     setVisited(new Set([initial]));
-    setPresets({});
-    setPage(initial);
-    window.scrollTo(0, 0);
+    setCurrent(start);
   }
 
   function renderSection(id: Page, children: ReactNode) {
-    return visited.has(id) ? <WorkspaceSection key={id} active={page === id}>{children}</WorkspaceSection> : null;
+    return visited.has(id) ? <WorkspaceSection key={id} active={page === id && !review}>{children}</WorkspaceSection> : null;
   }
 
-  return { page, navigate, presets, renderSection, resetSections };
+  const previous = trail.at(-1);
+  return { page, navigate, presets, renderSection, resetSections, review, insightView, switchInsight,
+    back: previous ? back : undefined, previous: previous?.page === "Insights" ? previous.insightView : previous?.page };
 }

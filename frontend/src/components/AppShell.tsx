@@ -1,5 +1,5 @@
 import { memo, useState, type ReactNode } from "react";
-import { Activity, ArrowLeftRight, Landmark, Menu, Moon, RefreshCw, ShieldCheck, Sun, X, type LucideIcon } from "lucide-react";
+import { Activity, ArrowLeft, ArrowLeftRight, Landmark, Menu, Moon, RefreshCw, ShieldCheck, Sun, X, type LucideIcon } from "lucide-react";
 
 export interface ShellLink<T extends string> {
   id: T;
@@ -7,8 +7,9 @@ export interface ShellLink<T extends string> {
   icon: LucideIcon;
 }
 
-export function AppShell<T extends string>({ links, active, onNavigate, workspaceName, workspaceDetail,
+export function AppShell<T extends string>({ links, active, onNavigate, back, previous, workspaceName, workspaceDetail,
   demo, dark, onToggleTheme, onHome, onRefresh, refreshing = false, onProfile, profileName, children }: {
+  back?: () => void; previous?: string;
   links: ShellLink<T>[]; active: T; onNavigate: (page: T) => void;
   workspaceName: string; workspaceDetail: string; demo?: boolean; dark: boolean;
   onToggleTheme: () => void; onHome: () => void; onRefresh?: () => void; refreshing?: boolean;
@@ -16,6 +17,7 @@ export function AppShell<T extends string>({ links, active, onNavigate, workspac
 }) {
   const [menu, setMenu] = useState(false);
   const current = links.find(link => link.id === active)?.label ?? active;
+  const destination = links.find(link => link.id === previous)?.label ?? previous;
   function navigate(page: T) { onNavigate(page); setMenu(false); }
   return <div className="workspace">
     {menu && <button className="mobile-overlay" aria-label="Close navigation" onClick={() => setMenu(false)} />}
@@ -47,7 +49,10 @@ export function AppShell<T extends string>({ links, active, onNavigate, workspac
           <button className="icon-button mobile-toggle" onClick={() => setMenu(!menu)} aria-label="Toggle navigation" aria-expanded={menu}>
             {menu ? <X size={20}/> : <Menu size={20}/>}
           </button>
-          <span className="breadcrumb">Workspace / {current}</span>
+          {back && <button className="section-back" onClick={back} title={"Back to " + destination}>
+            <ArrowLeft size={16} aria-hidden/> Back<span> to {destination}</span>
+          </button>}
+          <span className="breadcrumb">{back ? current : "Workspace / " + current}</span>
         </div>
         <div className="header-actions">
           {demo && <span className="demo-badge"><span className="live-dot"/> Demo mode</span>}
