@@ -6,9 +6,9 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
-## Iteration 5.3 · Cash overview and workspace search
+## Iteration 5.4 · Payment predictions and cash overview
 
-Use branch `feature/iteration-5-3`. This update uses the existing
+Use branch `feature/iteration-5-4`. This update uses the existing
 Iteration 5 schema. If still on Iteration 4.5, stop the API and
 [back up and migrate your local database](docs/ITERATION_5.md#local-update-on-windows)
 to `c518af09e326` for saved predictions.
@@ -21,7 +21,10 @@ Start both servers. The demo and signed-in workspace share a cash overview.
   to a previous search or draft.
 - Open **Payment risk → Run analysis** and use the report shortcuts to
   compare combined delays, customers, cash scenarios and prediction quality.
-
+- Open **Prediction quality** to see why a method was chosen, how often
+  each risk group paid late and whether a simpler estimate did better.
+  [Run the offline comparison](docs/ITERATION_5.md#offline-validation)
+  with fictional payments or a local CSV.
 - With two or more pending invoices, check the combined receipt scenarios.
   Compare the bills affected, early collection amounts and deadlines.
   [Test the ₹90,000 example](docs/TEST_DATA.md#iteration-52) or open

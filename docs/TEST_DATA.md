@@ -476,3 +476,20 @@ Each invocation makes a new test account. Keep its credentials private.
 5. Run `python scripts/seed_test_workspace.py --minimal` for a second
    workspace. Check fixed stress cases and the same ₹90,000 example
    without model probabilities. Neither preview should post transactions.
+
+## Iteration 5.4
+
+1. In the full QA workspace open **Insights → Payment risk → Run analysis**
+   and select **Prediction quality**. Check that the saved version is
+   `delay-v3`. Record the model ID and tracked count.
+2. Expand **How were the estimates tested?**. Check the earlier dates and
+   separate final test. If customer history was chosen, the selected and
+   customer probability scores should match.
+3. Expand **How often did customers actually pay late?**. The counts
+   across all groups should add up to the settled final test count.
+4. Run analysis again without editing any payments. Verify that the ID,
+   tracked count and scores stay the same. A previously saved first
+   prediction should survive the upgrade.
+5. For an independent check, run the [offline benchmark](ITERATION_5.md#offline-validation).
+   Compare its results with the benchmark table. A single QA workspace
+   has different history and should not be expected to match that table.

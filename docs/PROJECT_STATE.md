@@ -5,6 +5,22 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 5.4 · Checking payment predictions
+
+Branch `feature/iteration-5-4` builds on 5.3. No new migration or package
+is required. The first writable analysis with enough history saves a
+`delay-v3` model. Earlier versions and first predictions are preserved.
+
+- Compare payment probabilities and delay lengths across up to three
+  earlier periods. Reserve later invoices for a separate test.
+- Show the chosen method, risk groups, observed late rates and comparison
+  with customer history and average late days in **Prediction quality**.
+- Track unpaid overdue invoices separately and show how including them
+  changes probability error. Their final delays are still unknown.
+- [Offline validation](ITERATION_5.md#offline-validation) on 100 fictional
+  histories improved both errors over 5.3. Customer history alone still
+  had slightly lower mean probability error. Real data validation is pending.
+
 ## Iteration 5.3 · Finding information
 
 Branch `feature/iteration-5-3` follows Iteration 5.2. This interface update
@@ -289,7 +305,7 @@ MySQL migration SQL generation was checked offline. Iteration 4.5 also passed th
 Hosted TiDB migrations, production authentication and deployed behavior remain unverified.
 The frontend build currently reports a large bundle warning.
 
-The fixed fictional CLI dataset produced a final probability error of 0.1832
+In Iteration 5.3, the fixed fictional CLI dataset produced a final probability error of 0.1832
 for the selected classifier and 0.1747 for the simpler estimate. Lower is
 better. The classifier won on validation and lost on the separate final
 period. Its delay regressor averaged 4.91 days of absolute error on 47 late

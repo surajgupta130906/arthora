@@ -29,7 +29,7 @@ export default function IntelligencePanel({ payments }: { payments: ExpectedPaym
           <span>{payments.find(item => item.id === p.payment_id)?.source_name ?? `Payment ${p.payment_id}`}</span>
           <strong>{(p.late_probability * 100).toFixed(1)}% late risk · {p.estimated_days_if_late.toFixed(1)} days if late</strong>
         </div>)}
-        <p className="muted">Holdout Brier score {data.evaluation.brier.toFixed(3)} · baseline {data.evaluation.baseline_brier.toFixed(3)}. Lower is better. Selected {data.evaluation.selected_model}.</p>
+        <p className="muted">Holdout Brier score {data.evaluation.selected_brier.toFixed(3)} · baseline {data.evaluation.baseline_brier.toFixed(3)}. Lower is better. Selected {data.evaluation.selected_model}.</p>
         <p className="muted">{data.liquidity.assumption}</p>
       </>}
     </section>

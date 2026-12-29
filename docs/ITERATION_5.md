@@ -4,17 +4,17 @@
 
 Stop the API. From the original project folder, check for uncommitted changes
 before switching branches. If the branch already exists, use
-`git switch feature/iteration-5-3` followed by `git pull --ff-only`.
+`git switch feature/iteration-5-4` followed by `git pull --ff-only`.
 
 ```powershell
 Set-Location "$HOME\Projects\working-capital-engine"
 git status --short
 git fetch origin
-git switch --track origin/feature/iteration-5-3
+git switch --track origin/feature/iteration-5-4
 ```
 
 If the local database is already on `c518af09e326`, restart the API and
-frontend. Iterations 5.2 and 5.3 have no migrations. For older local schemas, continue
+frontend. Iterations 5.2 through 5.4 have no migrations. For older local schemas, continue
 with the backup and migration steps below.
 
 Back up the local database outside the repository. This uses the MySQL client
@@ -102,27 +102,82 @@ The model key includes the algorithm version and normalized training inputs.
 A corrected history produces a different key. The demo uses synthetic history
 and never writes to the registry.
 
-The minimum is 30 dated, settled payments. The dates must support a chronological
-split and the earliest group needs both late and on-time examples. Customer
-names ignore case and extra spaces. Features use amount, terms, history size,
-late rate and mean delay known strictly before the invoice issue date. Issue
-dates, due dates and the date of final receipt determine the outcome. Missing
-or invalid data is counted and excluded. Pending invoices without usable dates
-stay on the ordinary forecast schedule.
+The first eligible saved analysis after updating creates a `delay-v3` model.
+Previous models and first predictions stay in the database. No manual delay
+is needed to estimate risk. A delay entered in Decision Lab is a scenario.
 
-The latest fifth by issue date is reserved for final testing. Earlier invoices
-train a logistic classifier and a ridge delay estimator. A separate validation
-period compares them with customer history and mean late days. Labels must be
-known before the next period. When enough observations exist, an earlier
-validation block fits a sigmoid calibration and a later block checks whether
-it improves probability error. Small or one-sided comparisons use the simpler
-probability estimate. Final test results do not choose methods. Brier score
-measures mean squared probability error. Delay error is measured in absolute
-days on late payments. Lower values are better for both.
+The workspace reserves roughly the latest fifth by issue date for testing.
+It needs at least 30 dated receipts, 15 settled before the cutoff, both
+late and on-time examples, at least three validation cases and three final
+test cases. Tied dates stay together. Invalid or incomplete records are
+counted separately. Undated pending payments keep their scheduled dates.
 
-The fixed fictional benchmark runs with `python train_delay_model.py` in
-`backend`. The saved local joblib file is for offline experiments. Workspace
-inference uses database JSON. Never load an untrusted joblib file.
+1. At each issue date, compute customer history using only earlier receipts.
+   Ignore case and extra spaces in names. Use amount, payment terms, history
+   size, late rate and mean delay as features.
+2. Compare methods in up to three successive periods before the final test.
+   Each fit uses only payments received before that period. Where both
+   groups are large and varied enough, reserve later training examples for
+   sigmoid calibration. Customer histories can update between invoices.
+3. Compare customer late rate with a rate adjusted towards the business
+   average, logistic regression and eligible calibrated predictions. To
+   influence the forecast a candidate must win a majority of periods and
+   improve paired error by more than one estimated standard error. This is
+   a selection rule, not a significance test. Blend the winner with customer
+   history, giving smaller gains less weight. Keep customer history if there are
+   fewer than two usable periods, fewer than ten comparisons or only one
+   outcome type. New customers use the business rate as their baseline.
+4. Estimate days late separately. Compare a customer average adjusted
+   towards the business average, the business mean and eligible ridge
+   regression. The two adjusted customer estimates give the business
+   average the weight of four prior observations. With fewer than six late
+   cases or two usable periods, use the business mean. Cap estimates at 90 days.
+5. Freeze the method and parameters before scoring later issues. The
+   **Prediction quality** panel shows the final errors and groups predicted
+   probabilities into 20 percentage point bands to compare with actual late
+   rates. A small group gives limited evidence.
+
+## Offline validation
+
+Run from `backend` in PowerShell. The first command uses fictional invoices.
+For the second, replace the path and dates with those for your local file.
+The full QA seed produces a compatible `payments_reference.csv`.
+
+```powershell
+.\.venv\Scripts\python.exe validate_risk.py --benchmark
+.\.venv\Scripts\python.exe validate_risk.py --csv "$HOME\Arthora-QA\payments_reference.csv" --cutoff 2026-08-20 --as-of 2026-12-29
+```
+
+The benchmark averages 100 fictional histories equally (seeds 2000–2099,
+360 invoices each, starting 1 January 2024). The final test starts on
+1 October 2024 and covers 8,600 invoices. The command prints current scores
+and baselines. The 5.3 figures below came from a separate run on the same inputs.
+
+| Error, lower is better | 5.3 | 5.4 | Simple estimate |
+| --- | ---: | ---: | ---: |
+| Mean squared probability error (Brier) | 0.19911 | 0.19590 | 0.19585 from customer history |
+| Mean absolute error on late receipts | 4.32 days | 4.18 days | 4.48 days from the business mean |
+
+Customer history alone narrowly led on probabilities. These fictional
+results do not establish performance for real businesses.
+
+Only use authorized histories. Keep exports outside the repository and use
+consistent customer aliases. The command reads UTF-8 CSV locally and prints
+aggregate results. It does not access the database. Required column names are
+`id,source_name,issued_date,due_date,amount,received_date,status`. Use unique
+integer IDs, positive amounts and YYYY-MM-DD dates. Use `received` with a
+final receipt date or `pending` with a blank receipt date. Include unpaid
+invoices. Cancelled rows and issues after the snapshot are excluded.
+
+Choose a cutoff before inspecting results. The test covers invoices issued
+from that day through the snapshot (`--as-of`). Later receipts count as
+unpaid at the snapshot. The report scores settled invoices and separately
+includes known overdue unpaid invoices in probability error. It leaves
+unresolved outcomes out of scoring. Check both scores for settlement bias.
+
+For standalone experiments, `python train_delay_model.py` still writes a
+local joblib artifact. Workspace inference uses database JSON. Never load
+an untrusted joblib file.
 
 ## Cash scenarios and monitoring
 
@@ -139,7 +194,9 @@ They cannot estimate defaults or shared shocks.
 Monitoring compares first saved predictions across versions with later final
 receipts. Same-day and backdated outcomes are excluded. Changing invoice terms
 invalidates the previous comparison. Reversing a receipt removes it from
-scoring. A review message appears after at least 20 scored outcomes if the
+scoring. For still-open payments predicted on or before the due date, the
+panel shows a second probability score including them once overdue.
+Delay duration is scored only after settlement. A review message appears after at least 20 scored outcomes if the
 customer baseline has lower error. Unsettled invoices can bias both historical
 and observed results. Representative real-world validation remains outstanding.
 

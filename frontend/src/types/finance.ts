@@ -166,6 +166,7 @@ export interface Intelligence {
   };
   registry?: { id: number | null; version: string; trained_on: string | null; reused: boolean };
   monitoring?: null | {
+    overdue?: number; including_overdue_brier?: number | null; including_overdue_baseline?: number | null;
     evaluated: number; waiting: number; excluded: number; brier: number | null;
     baseline_brier: number | null; late_days_mae: number | null; review: boolean;
   };
@@ -178,6 +179,11 @@ export interface Intelligence {
     late_days_mae: number | null;
     cutoff: string;
     selected_model: string;
+    model_weight?: number;
+    windows?: {start: string; end_exclusive: string; known: number; count: number;
+      selected_brier: number; baseline_brier: number}[];
+    selection?: {windows: number; comparisons: Record<string, {wins: number}>};
+    reliability?: {from: number; count: number; predicted: number; observed: number}[];
     validation_count: number; calibration_count: number; excluded_count: number;
     selected_brier: number; calibrated: boolean; limited_validation: boolean;
     days_method: string; baseline_mae: number | null; late_count: number;

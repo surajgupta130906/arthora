@@ -5,6 +5,7 @@ import { riskFailure } from "../lib/riskError";
 import { workspaceClient } from "../services/workspaceApi";
 import { currency, formatDate } from "../lib/format";
 import { customerQuery, expenseQuery, initialQuery, type Query } from "../lib/recordQuery";
+import PredictionQuality from "./PredictionQuality";
 import JointRiskPanel from "./JointRiskPanel";
 import type { Intelligence, JointCase, JointRisk } from "../types/finance";
 import type { WorkspacePage } from "./workspaceNavigation";
@@ -307,9 +308,8 @@ function RiskResults({ risk, navigate, horizon, setHorizon, dark }: {
   dark: boolean; horizon: number; setHorizon: (days: number) => void;
   risk: Exclude<Risk, { status: "insufficient_data" }>; navigate: Navigate;
 }) {
-  const { liquidity, evaluation, registry, monitoring } = risk;
+  const { liquidity } = risk;
   const windowRisk = liquidity.horizons[String(horizon)] ?? liquidity;
-  const baseline = evaluation.selected_model === "customer-baseline-v1";
   return <>
     <section id="risk-simulation" tabIndex={-1} className="panel ws-card">
       <div className="ins-tools">
@@ -341,36 +341,6 @@ function RiskResults({ risk, navigate, horizon, setHorizon, dark }: {
         <button className="ws-secondary" onClick={() => navigate("Forecast")}>Open cash forecast</button>
       </div>
     </section>
-    <section id="risk-quality" tabIndex={-1} className="panel ws-card">
-      <div className="ins-tools">
-        <h2>Prediction quality</h2>
-        {registry && <span className="ws-help">{registry.version} · {registry.id ?
-          "Model #" + registry.id + " · " + formatDate(registry.trained_on!) : "Unsaved preview"}</span>}
-      </div>
-      <p>{baseline ? "Using customer payment history, with the business average for new customers." :
-        "Using a " + (evaluation.calibrated ? "calibrated " : "") + "logistic model of invoice terms, value and past payments."}</p>
-      {evaluation.limited_validation && <p className="ws-help">Too few varied examples to compare methods reliably. Using the simpler estimate.</p>}
-      {evaluation.selected_brier > evaluation.baseline_brier && <p className="ws-alert">The simpler method performed better on the final test. Treat these estimates with caution.</p>}
-      <div className="ins-row"><span>Independent historical test</span><strong>{evaluation.test_count} receipts</strong></div>
-      <div className="ins-row"><span>Average error on late payments</span>
-        <strong>{evaluation.late_days_mae == null ? "No late examples" : evaluation.late_days_mae.toFixed(1) + " days"}</strong></div>
-      {monitoring && <>
-        <div className="ins-row"><span>Tracked predictions across versions</span>
-          <strong>{monitoring.evaluated} checked · {monitoring.waiting} awaiting payment</strong></div>
-        {monitoring.review && <p className="ws-alert">Tracked results favour the simple estimate. Review payment details and compare scenarios before making commitments.</p>}
-        {monitoring.brier == null ? <p className="ws-help">Tracking compares the first saved estimate with payments received on a later day.</p> :
-          <p className="ws-help">Tracked probability error {monitoring.brier.toFixed(3)} · customer baseline {monitoring.baseline_brier?.toFixed(3)}.
-            {monitoring.late_days_mae != null && " Late payments differed by " + monitoring.late_days_mae.toFixed(1) + " days on average."}</p>}
-        {monitoring.excluded > 0 && <p className="ws-help">{monitoring.excluded} tracked records excluded after changes, removal or same-day settlement.</p>}
-      </>}
-      <details><summary>How were the estimates tested?</summary>
-        <p className="ws-help">Training used {evaluation.train_count} receipts, calibration used {evaluation.calibration_count} and method selection used {evaluation.validation_count}.
-          {" "}{evaluation.excluded_count} were left out at date boundaries. The final test used invoices issued from {formatDate(evaluation.cutoff)}.</p>
-        <div className="ins-row"><span>Selected probability error</span><strong>{evaluation.selected_brier.toFixed(3)}</strong></div>
-        <div className="ins-row"><span>Logistic model / customer baseline</span><strong>{evaluation.brier.toFixed(3)} / {evaluation.baseline_brier.toFixed(3)}</strong></div>
-        <p className="ws-help">The Brier score measures probability error. Lower is better. Delay length uses {evaluation.days_method === "ridge" ? "ridge regression" : "the average historical delay"} and was tested on {evaluation.late_count} late receipts.</p>
-        {risk.limitations && <p className="ws-help">{risk.limitations}</p>}
-      </details>
-    </section>
+    <PredictionQuality risk={risk}/>
   </>;
 }

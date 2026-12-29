@@ -51,15 +51,22 @@ def prepare(payments, today):
     return history, pending, excluded
 
 
-def monitor(observations, history, pending):
+def monitor(observations, history, pending, today=None):
     # Match immutable terms. A correction, removal or reversal cannot create a false outcome.
     known = {invoice_key(i): i for i in history}
-    open_keys = {invoice_key(i) for i in pending}
+    open_keys = {invoice_key(i): i for i in pending}
+    overdue_errors, overdue_baseline = [], []
     errors, baseline, days = [], [], []
     waiting = 0
     for entry in observations:
         if entry.invoice_key in open_keys:
             waiting += 1
+            # A forecast saved on/before the due date can already be checked
+            # for lateness. The duration stays unknown until full settlement.
+            due = open_keys[entry.invoice_key].due
+            if today and entry.predicted_on <= due < today:
+                overdue_errors.append((entry.prediction["late_probability"] - 1) ** 2)
+                overdue_baseline.append((entry.prediction["baseline_probability"] - 1) ** 2)
             continue
         item = known.get(entry.invoice_key)
         if not item or item.paid <= entry.predicted_on:
@@ -72,6 +79,9 @@ def monitor(observations, history, pending):
             days.append(abs(score["estimated_days_if_late"] - (item.paid - item.due).days))
     return {
         "evaluated": len(errors), "waiting": waiting, "excluded": len(observations) - waiting - len(errors),
+        "overdue": len(overdue_errors),
+        "including_overdue_brier": mean(errors + overdue_errors) if errors or overdue_errors else None,
+        "including_overdue_baseline": mean(baseline + overdue_baseline) if errors or overdue_errors else None,
         "brier": mean(errors) if errors else None, "baseline_brier": mean(baseline) if baseline else None,
         "late_days_mae": mean(days) if days else None,
         "review": len(errors) >= 20 and mean(errors) > mean(baseline),
@@ -103,7 +113,7 @@ def workspace_risk(db, org_id: int, today: date, *, save=False, preview_only=Fal
         except ValueError as error:
             fixed = stress_cases(*build_forecast_events(db, org_id), {}) if quality["pending"] >= 2 else None
             return {"status": "insufficient_data", "joint": fixed, "reason": str(error), "history_count": len(history),
-                    "quality": quality, "monitoring": None if preview_only else monitor(observations, history, pending)}
+                    "quality": quality, "monitoring": None if preview_only else monitor(observations, history, pending, today)}
         if save:
             record = RiskModel(organization_id=org_id, fingerprint=fingerprint, trained_on=today,
                                parameters=asdict(model), evaluation=metrics)
@@ -126,7 +136,7 @@ def workspace_risk(db, org_id: int, today: date, *, save=False, preview_only=Fal
         "status": "estimated", "evaluation": metrics, "payments": predictions, "quality": quality,
         "registry": {"id": record.id if record else None, "trained_on": record.trained_on if record else None,
                      "version": VERSION, "reused": reused},
-        "monitoring": None if preview_only else monitor(observations, history, pending),
+        "monitoring": None if preview_only else monitor(observations, history, pending, today),
         **analyse_receipts(opening, events, predictions, due_dates, today),
         "limitations": "Only settled invoices train the model. Customer history is measured before issue. "
                        "Missing dates use the scheduled cash flow. Unpaid invoices may behave differently.",

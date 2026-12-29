@@ -28,8 +28,9 @@ def test_model_selection_never_reads_final_test_labels():
     assert metrics["calibration_count"] >= 12
     assert metrics["test_count"] == 140 and metrics["late_count"] > 0
     assert changed["late_days_mae"] is None and changed["late_count"] == 0
-    assert metrics["selected_brier"] == metrics[
-        "baseline_brier" if model.method == "customer-baseline-v1" else "brier"]
+    scores = [model.predict(i, history, i.issued)["late_probability"] for i in history if i.issued >= cutoff]
+    labels = [i.paid > i.due for i in history if i.issued >= cutoff]
+    assert metrics["selected_brier"] == pytest.approx(sum((p-y)**2 for p,y in zip(scores,labels))/len(labels))
     with pytest.raises(ValueError, match="unique"):
         train_delay_model(history + history[:1], cutoff)
 

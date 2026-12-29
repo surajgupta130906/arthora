@@ -7,7 +7,7 @@ from app.modules.forecasting.engine import FinancialEvent
 from app.modules.intelligence.analytics import spending_analytics
 from app.modules.intelligence.demo import demo_intelligence
 from app.modules.intelligence.liquidity import simulate_liquidity
-from app.modules.intelligence.payments import Invoice, features, synthetic_invoices, train_delay_model
+from app.modules.intelligence.payments import BASELINE, CALIBRATED, SMOOTHED, VERSION, Invoice, features, synthetic_invoices, train_delay_model
 
 
 def test_features_exclude_future_and_self():
@@ -64,4 +64,4 @@ def test_demo_intelligence_uses_explicit_fictional_data():
     assert "synthetic" in result["data_source"]
     assert result["payments"][0]["payment_id"] == 1
     assert 0 <= result["liquidity"]["shortfall_probability"] <= 1
-    assert result["evaluation"]["selected_model"] in {"delay-v2", "customer-baseline-v1"}
+    assert result["evaluation"]["selected_model"] in {BASELINE, SMOOTHED, VERSION, CALIBRATED}
