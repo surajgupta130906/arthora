@@ -128,7 +128,7 @@
 .posting-box legend { padding: 0 8px; font-weight: 600; }
 .posting-box .ws-help { margin-top: 12px; }
 .ledger-actions .ws-chip { color: var(--accent-text); }
-.ledger-actions button.ws-link:last-child:hover { color: var(--red); }
+.ledger-actions button.danger:hover { color: var(--red); }
 @container (max-width: 640px) {
   .ledger-row .ledger-actions { grid-area: 3 / 1 / 4 / -1; }
 }

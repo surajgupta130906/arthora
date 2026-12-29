@@ -5,6 +5,30 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 5.3 · Finding information
+
+Branch `feature/iteration-5-3` follows Iteration 5.2. This interface update
+keeps the existing API, database schema, prediction model and live site.
+
+The demo and private workspace share a dashboard with clickable totals,
+the next receipt and bill dates, forecast coverage, account balances and a
+filterable cash timeline. Search opens records by ID so duplicate names
+remain distinct. It reads the existing workspace lists on demand, searches
+in the browser and discards results when closed. Large workspaces may need
+server-side search later. The home screen uses an illustrative invoice
+to show how a late receipt changes cash on payday.
+
+### Quick checks
+
+1. In the demo, switch between both themes. Choose a summary card, use a
+   quick filter and go Back. Check forecast ranges and expense categories.
+2. In a seeded workspace, search for Ganga with Ctrl+K and choose a result.
+   Confirm the record ID and use Back to restore the earlier filters.
+3. Filter the timeline to bills and open the supplier payment. Use Back and
+   check that the bills filter is still selected.
+4. Run Payment risk from the overview. Jump to each report, compare a
+   scenario in Decision Lab and go Back. Check a draft after switching pages.
+
 ## Iteration 5.2 · Overlapping payment delays
 
 Branch `feature/iteration-5-2` follows `feature/payment-risk-actions`.

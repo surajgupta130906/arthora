@@ -127,6 +127,15 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
         {(!risk?.data || risk.data.status === "insufficient_data") && <div className="ws-actions"><button className="ws-secondary" onClick={() => onNavigate("expected-payments")}>Review customer payments</button>
           <button className="ws-link" onClick={() => onNavigate("Decision Lab")}>Test a delay manually →</button></div>}
       </div>
+      {risk?.data && risk.data.status !== "insufficient_data" && <div className="risk-jumps" role="group" aria-label="Jump to risk report">
+        {[...(risk.data.joint ? [["combined", "Combined delays"]] : []), ["invoices", "By customer"],
+          ["simulation", "Cash scenarios"], ["quality", "Prediction quality"]].map(([id, text]) =>
+          <button key={id} onClick={() => {
+            const target = document.getElementById("risk-" + id);
+            target?.focus({preventScroll: true});
+            target?.scrollIntoView({block:"start"});
+          }}>{text}</button>)}
+      </div>}
       {risk?.data?.joint && <JointRiskPanel joint={risk.data.joint} choice={choice} choose={choose}
         simulation={risk.data.status === "insufficient_data" || !risk.data.payments.length ? undefined : risk.data.liquidity}
         revision={revision} review={reviewPayment}/>}
@@ -302,7 +311,7 @@ function RiskResults({ risk, navigate, horizon, setHorizon, dark }: {
   const windowRisk = liquidity.horizons[String(horizon)] ?? liquidity;
   const baseline = evaluation.selected_model === "customer-baseline-v1";
   return <>
-    <section className="panel ws-card">
+    <section id="risk-simulation" tabIndex={-1} className="panel ws-card">
       <div className="ins-tools">
         <h2>Cash shortage scenarios</h2>
         <div className="ins-options" role="group" aria-label="Risk horizon">
@@ -332,7 +341,7 @@ function RiskResults({ risk, navigate, horizon, setHorizon, dark }: {
         <button className="ws-secondary" onClick={() => navigate("Forecast")}>Open cash forecast</button>
       </div>
     </section>
-    <section className="panel ws-card">
+    <section id="risk-quality" tabIndex={-1} className="panel ws-card">
       <div className="ins-tools">
         <h2>Prediction quality</h2>
         {registry && <span className="ws-help">{registry.version} · {registry.id ?

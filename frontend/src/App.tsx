@@ -1,6 +1,8 @@
+import Preview from "./components/Preview";
+import WorkspaceSearch from "./components/WorkspaceSearch";
 import RiskReviewPanel from "./components/RiskReviewPanel";
 import Insights from "./components/Insights";
-import { expenseQuery } from "./lib/recordQuery";
+import { Overview, WorkspaceHeading } from "./components/Overview";
 import { useSectionNavigation } from "./components/useSectionNavigation";
 import BudgetReview from "./components/BudgetReview";
 import { BillLocks, ExtensionLimit, PaymentPlan } from "./components/PaymentPlan";
@@ -8,9 +10,6 @@ import RecordList from "./components/RecordList";
 import { useEffect, useState } from "react";
 
 import {
-  Activity,
-  ArrowDownLeft,
-  ArrowUpRight,
   ArrowRight,
   ChartNoAxesCombined,
   FlaskConical,
@@ -18,8 +17,6 @@ import {
   Moon,
   TriangleAlert,
   RefreshCw,
-  Landmark,
-  CalendarDays,
   Layers3,
 } from "lucide-react";
 
@@ -32,7 +29,6 @@ import MetricCard from "./components/MetricCard";
 import WorkspaceApp from "./components/WorkspaceApp";
 import IntelligencePanel from "./components/IntelligencePanel";
 import CashFlowChart from "./components/charts/CashFlowChart";
-import ExpenseChart from "./components/charts/ExpenseChart";
 
 import type {
   Dashboard,
@@ -44,6 +40,7 @@ import type {
 } from "./types/finance";
 
 import "./App.css";
+import "./components/WorkspaceDesign.css";
 
 type Page =
   | "Overview"
@@ -86,7 +83,7 @@ export default function App() {
     () => localStorage.getItem("theme") !== "light"
   );
 
-  const { page, navigate, presets, renderSection, resetSections, insightView, switchInsight, back, previous, review } = useSectionNavigation<Page>("Overview");
+  const { page, navigate, presets, renderSection, resetSections, insightView, switchInsight, openInsight, back, previous, review } = useSectionNavigation<Page>("Overview");
 
   const [workspace, setWorkspace] =
     useState<Workspace | null>(null);
@@ -212,7 +209,7 @@ export default function App() {
 
           <header className="landing-nav">
             <div className="brand">
-              <Activity size={29} />
+              <img src="/arthora.svg" alt=""/>
               ARTHORA
             </div>
 
@@ -235,58 +232,40 @@ export default function App() {
           </header>
 
           <section className="hero">
-            <div className="hero-glow" />
-
-            <div className="eyebrow">
-              <span className="live-dot" />
-              FINANCIAL INTELLIGENCE FOR SMEs
+            <div className="hero-copy">
+              <div className="eyebrow"><span className="live-dot"/> Cash flow for small businesses</div>
+              <h1>See beyond<br/><span>the balance.</span></h1>
+              <p>Track payments, plan for upcoming bills and see how a late invoice could affect your cash.</p>
+              <div className="hero-actions">
+                <button className="primary-button" onClick={() => setWorkspaceMode(true)}>
+                  Open business workspace <ArrowRight size={17}/>
+                </button>
+                <button className="ws-secondary" onClick={enterDemo}>Launch interactive demo</button>
+              </div>
+              <small className="muted">Explore the demo with fictional data. No sign-up needed.</small>
             </div>
-
-            <h1>
-              See beyond
-              <br />
-              <span>the balance.</span>
-            </h1>
-
-            <p>
-              Know how much money your business has, what payments are coming in, and whether you can cover upcoming expenses — even when customers pay late.
-            </p>
-
-            <button className="text-button" onClick={() => setWorkspaceMode(true)}>
-              Open business workspace <ArrowRight size={16} />
-            </button>
-            <button
-              className="primary-button hero-button"
-              onClick={enterDemo}
-            >
-              Launch interactive demo
-              <ArrowRight size={20} />
-            </button>
-
-            <small className="muted">
-              No registration required · Fictional business data
-            </small>
+            <Preview/>
           </section>
 
           <section className="feature-grid">
             {[
               {
                 icon: ChartNoAxesCombined,
-                title: "Understand tomorrow",
+                title: "See what’s due",
                 description:
-                  "Explore projected cash balances and upcoming financial obligations.",
+                  "Follow incoming payments, bills and your projected balance on one timeline.",
               },
               {
                 icon: FlaskConical,
-                title: "Simulate uncertainty",
+                title: "Test late payments",
                 description:
-                  "Discover how delayed customer payments affect business liquidity.",
+                  "Check which bills could fall short if several customers pay late together.",
               },
               {
                 icon: Layers3,
-                title: "Plan with clarity",
+                title: "Plan collections",
                 description:
-                  "Bring cash, expected receipts and planned expenditure into one workspace.",
+                  "Compare how much to collect from each customer and when to ask.",
               },
             ].map((feature) => (
               <article
@@ -302,7 +281,7 @@ export default function App() {
 
           <footer className="landing-footer">
             <span>ARTHORA · Financial Intelligence</span>
-            <span>Interactive prototype · v0.1.0</span>
+            <span>Cash flow and working capital</span>
           </footer>
         </div>
       </div>
@@ -312,6 +291,13 @@ export default function App() {
   return (
     <div className={`application ${dark ? "dark" : "light"}`}>
       <AppShell links={navigation}
+        finder={workspace && <WorkspaceSearch revision={demoRevision} go={(target, query) => navigate(demoPages[target], query)}
+          insight={view => openInsight("Insights", view)} demo={{
+            accounts: workspace.dashboard.accounts.map(a => ({ ...a })),
+            transactions: workspace.transactions.map(t => ({ ...t, account_name: workspace.dashboard.accounts.find(a => a.id === t.account_id)?.name ?? null })),
+            "expected-payments": workspace.payments.map(p => ({ ...p })),
+            budgets: workspace.budgets.map(b => ({ ...b })),
+          }}/>}
         active={page} onNavigate={navigate} back={back} previous={previous} workspaceName="Sharma Enterprises"
         workspaceDetail="Demo workspace" demo dark={dark} onToggleTheme={toggleTheme}
         onHome={() => { resetSections(); setEntered(false); }} onProfile={() => navigate("Profile")} profileName="Demo profile"
@@ -337,131 +323,11 @@ export default function App() {
           ) : workspace && (
             <div className="page-content">
 
-              {renderSection("Overview",
-                <>
-                  <section className="page-heading">
-                    <div>
-                      <div className="eyebrow">
-                        FINANCIAL OVERVIEW
-                      </div>
-                      <h1>See beyond today.</h1>
-                      <p>
-                        Your business financial position,
-                        at a glance.
-                      </p>
-                    </div>
-
-                    <span className="date-label">
-                      <CalendarDays size={17} />
-                      {formatDate(workspace.dashboard.period_end)}
-                    </span>
-                  </section>
-
-                  <div className="metrics-grid">
-                    <MetricCard
-                      label="Money available now"
-                      value={currency(workspace.dashboard.available_cash)}
-                      detail={`${workspace.dashboard.accounts.length} financial accounts`}
-                    />
-                    <MetricCard
-                      label="Money coming in"
-                      value={currency(workspace.dashboard.expected_inflow)}
-                      detail="Payments expected soon"
-                    />
-                    <MetricCard
-                      label="Planned expenses"
-                      value={currency(workspace.dashboard.planned_expenses)}
-                      detail="Upcoming expenses"
-                    />
-                    <MetricCard
-                      label="Expected money left"
-                      value={currency(workspace.dashboard.projected_balance)}
-                      detail="After upcoming payments and expenses"
-                      positive={Number(workspace.dashboard.projected_balance) >= 0}
-                    />
-                  </div>
-
-                  <div className="analytics-grid">
-                    <section className="panel">
-                      <div className="panel-heading">
-                        <div>
-                          <h2>Future cash balance</h2>
-                          <p>Scheduled future cash movements</p>
-                        </div>
-                        <ChartNoAxesCombined size={22} />
-                      </div>
-
-                      <CashFlowChart
-                        forecast={workspace.forecast}
-                        dark={dark}
-                      />
-
-                      <button
-                        className="text-button"
-                        onClick={() => navigate("Decision Lab")}
-                      >
-                        Explore payment delay scenarios
-                        <ArrowRight size={16} />
-                      </button>
-                    </section>
-
-                    <section className="panel">
-                      <div className="panel-heading">
-                        <div>
-                          <h2>Where your money goes</h2>
-                          <p>Last 30 days</p>
-                        </div>
-                      </div>
-
-                      <ExpenseChart
-                        categories={workspace.dashboard.expense_categories} onView={category => navigate("Transactions", expenseQuery(category, workspace.dashboard))}
-                        dark={dark}
-                      />
-                    </section>
-                  </div>
-
-                  <div className="secondary-grid">
-                    <section className="panel">
-                      <h2>Cash movement</h2>
-
-                      <div className="cash-row">
-                        <ArrowDownLeft className="positive" />
-                        <span>Money received</span>
-                        <strong className="positive">
-                          {currency(workspace.dashboard.total_inflow)}
-                        </strong>
-                      </div>
-
-                      <div className="cash-row">
-                        <ArrowUpRight />
-                        <span>Money spent</span>
-                        <strong>
-                          {currency(workspace.dashboard.total_outflow)}
-                        </strong>
-                      </div>
-
-                      <div className="cash-row">
-                        <span>Net change in cash</span>
-                        <strong>
-                          {currency(workspace.dashboard.net_cash_flow)}
-                        </strong>
-                      </div>
-                    </section>
-
-                    <section className="panel">
-                      <h2>Financial accounts</h2>
-
-                      {workspace.dashboard.accounts.map((account) => (
-                        <div className="cash-row" key={account.id}>
-                          <Landmark size={19} />
-                          <span>{account.name}</span>
-                          <strong>{currency(account.balance)}</strong>
-                        </div>
-                      ))}
-                    </section>
-                  </div>
-                </>
-              )}
+              {renderSection("Overview", <>
+                <WorkspaceHeading date={workspace.dashboard.period_end} risk={() => openInsight("Insights", "Payment risk")}/>
+                <Overview dashboard={workspace.dashboard} forecast={workspace.forecast} demo dark={dark}
+                  go={(target, query) => navigate(demoPages[target], query)}/>
+              </>)}
 
               {renderSection("Transactions",
                 <>
@@ -524,7 +390,7 @@ export default function App() {
                   </div>
 
                   <BudgetReview/>
-                  <RecordList kind="budgets" records={workspace.budgets.map(b => ({ ...b }))}/>
+                  <RecordList kind="budgets" preset={presets.Budgets} records={workspace.budgets.map(b => ({ ...b }))}/>
                 </>
               )}
 
@@ -682,7 +548,7 @@ export default function App() {
               {renderSection("Cash accounts", <>
                 <section className="page-heading"><div><div className="eyebrow">CASH MANAGEMENT</div>
                   <h1>Cash accounts</h1><p>Balances in your fictional business accounts.</p></div></section>
-                <RecordList kind="accounts" records={workspace.dashboard.accounts.map(a => ({ ...a, account_type: a.type }))}/>
+                <RecordList kind="accounts" preset={presets["Cash accounts"]} records={workspace.dashboard.accounts.map(a => ({ ...a, account_type: a.type }))}/>
               </>)}
               {renderSection("Insights", <>
                 <section className="page-heading"><div><div className="eyebrow">FINANCIAL INTELLIGENCE</div>

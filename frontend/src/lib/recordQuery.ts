@@ -38,13 +38,11 @@ export function selectRecords(records: FinancialRecord[], kind: RecordKind, quer
     const date = String(r[dateKey] ?? "");
     if ((query.from && date < query.from) || (query.until && date > query.until)) return false;
     if (!filters.every(([key, value]) => String(filterValue(r, key)) === value)) return false;
-    if (term && (kind === "budgets" || kind === "expected-payments")) {
-      return partialSearch(term, [recordName(r), r.category, r.notes, r.source_type, r.priority, r.status,
-        recordAmount(r), r.remaining_amount], r.id, date);
-    }
-    return !term || [recordName(r), r.description, r.notes, r.category, r.account_name,
-      r.source_type, r.priority, r.status, recordAmount(r)]
-      .some(value => String(value ?? "").toLocaleLowerCase("en-IN").includes(term));
+    if (!term) return true;
+    const details = [recordName(r), r.category, r.notes, r.description, r.account_name,
+      r.source_type, r.account_type, r.priority, r.status, recordAmount(r).toFixed(2),
+      r.remaining_amount == null ? "" : Number(r.remaining_amount).toFixed(2)];
+    return partialSearch(term, details, r.id, date);
   });
   return matching.sort((a, b) => {
     const byId = Number(b.id) - Number(a.id);
@@ -73,12 +71,14 @@ function normal(value: unknown) {
   return String(value ?? "").normalize("NFKC").toLocaleLowerCase("en-IN").trim().replace(/\s+/gu, " ");
 }
 
+const calendarDate = new Intl.DateTimeFormat("en-IN", {day:"numeric", month:"long", year:"numeric"});
+
 // Each fragment may match a different field. Keep #IDs separate from amounts.
 export function partialSearch(query: string, fields: unknown[], id?: unknown, due?: string) {
-  const clean = normal(query).replace(/[₹,]/gu, "");
+  const clean = normal(query).replace(/[₹,]/gu, "").trim();
   if (!clean) return true;
   const date = due ? new Date(due + "T00:00:00") : null;
-  const formatted = date?.toLocaleDateString("en-IN", {day:"numeric", month:"long", year:"numeric"});
+  const formatted = date && Number.isFinite(date.getTime()) ? calendarDate.format(date) : "";
   const terms = [...fields, id, due, formatted, due?.split("-").reverse().join("/")].map(normal);
   return clean.split(/\s+/u).every(word => word.startsWith("#")
     ? String(id).startsWith(word.slice(1))

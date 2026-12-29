@@ -37,6 +37,10 @@ export function useSectionNavigation<Page extends string>(initial: Page) {
       top: filter || scenario ? 0 : positions.current.get(next) ?? 0 });
   }
 
+  function openInsight(next: Page, view: InsightView) {
+    visit({page: next, insightView: view, presets, top: 0});
+  }
+
   function switchInsight(view: InsightView) {
     if (insightView !== view) visit({ ...current, insightView: view, top: window.scrollY });
   }
@@ -61,6 +65,6 @@ export function useSectionNavigation<Page extends string>(initial: Page) {
   }
 
   const previous = trail.at(-1);
-  return { page, navigate, presets, renderSection, resetSections, review, insightView, switchInsight,
+  return { page, navigate, presets, renderSection, resetSections, review, insightView, switchInsight, openInsight,
     back: previous ? back : undefined, previous: previous?.page === "Insights" ? previous.insightView : previous?.page };
 }

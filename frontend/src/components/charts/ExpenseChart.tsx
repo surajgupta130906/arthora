@@ -3,8 +3,8 @@ import ReactECharts from "echarts-for-react";
 import type { Dashboard } from "../../types/finance";
 import { currency } from "../../lib/format";
 
-const colors = ["#2dd4bf", "#818cf8", "#ffb454", "#f472b6", "#38bdf8", "#a3e635", "#fb7185", "#c084fc"];
-const dayColors = ["#0d9488", "#6366f1", "#f59e0b", "#db2777", "#0284c7", "#65a30d", "#e74665", "#9333ea"];
+const colors = ["#2dd4bf", "#818cf8", "#ffb454", "#56adff", "#c4e78a", "#db93f2", "#22c3dd", "#c084fc"];
+const dayColors = ["#0d9488", "#6366f1", "#f59e0b", "#0284c7", "#79a32b", "#b24aba", "#008ba1", "#9333ea"];
 
 export default function ExpenseChart({ categories, dark = true, onView }: {
   categories: Dashboard["expense_categories"]; dark?: boolean; onView: (category: string) => void;
@@ -31,7 +31,7 @@ export default function ExpenseChart({ categories, dark = true, onView }: {
     series: [{
       type: "pie", radius: ["61%", "83%"], selectedMode: "single", selectedOffset: 6,
       label: { show: false }, padAngle: 1.2,
-      itemStyle: { borderRadius: 5, borderColor: dark ? "#141414" : "#ffffff", borderWidth: 2 },
+      itemStyle: { borderRadius: 5, borderColor: dark ? "#121e32" : "#ffffff", borderWidth: 2 },
       emphasis: { scaleSize: 6, itemStyle: { opacity: 1, shadowBlur: 12, shadowColor: "#0003" } },
       data: items.map((item, index) => ({
         name: item.name, value: Number(item.amount), selected: item.name === selected,

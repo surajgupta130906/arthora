@@ -1,8 +1,9 @@
+import WorkspaceSearch from "./WorkspaceSearch";
 import RiskReviewPanel from "./RiskReviewPanel";
 import TransactionMatch from "./TransactionMatch";
 import { Activity as AuditTrail, Alerts, OperationForm, type Operation } from "./Operations";
 import Insights from "./Insights";
-import { expenseQuery, type Query } from "../lib/recordQuery";
+import { type Query } from "../lib/recordQuery";
 import { useSectionNavigation } from "./useSectionNavigation";
 import BalanceAdjustment from "./BalanceAdjustment";
 import type { AdjustmentMode } from "../lib/balanceAdjustment";
@@ -13,7 +14,7 @@ import RecordList from "./RecordList";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import axios from "axios";
 import {
-  Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3,
+  ArrowRight,
   ChartNoAxesCombined, CircleHelp, FlaskConical,
   LogOut, Target,
 } from "lucide-react";
@@ -24,7 +25,7 @@ import { AppShell } from "./AppShell";
 import { workspaceNavigation, type WorkspacePage } from "./workspaceNavigation";
 import MetricCard from "./MetricCard";
 import CashFlowChart from "./charts/CashFlowChart";
-import ExpenseChart from "./charts/ExpenseChart";
+import { Overview, WorkspaceHeading, CashSchedule } from "./Overview";
 import "./WorkspaceApp.css";
 
 type Page = WorkspacePage;
@@ -52,7 +53,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   const [identity, setIdentity] = useState<WorkspaceIdentity | null>(null);
   const [register, setRegister] = useState(false);
   const [orgId, setOrgId] = useState<number | null>(null);
-  const { page, navigate, presets, renderSection, resetSections, insightView, switchInsight, back, previous, review } = useSectionNavigation<Page>("Overview");
+  const { page, navigate, presets, renderSection, resetSections, insightView, switchInsight, openInsight, back, previous, review } = useSectionNavigation<Page>("Overview");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -104,7 +105,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   }
   if (!identity || !orgId) return <main className="ws-auth">
     <section className="ws-auth-card">
-      <div className="ws-mark"><Activity size={22}/> ARTHORA</div>
+      <div className="ws-mark"><img src="/arthora.svg" alt=""/> ARTHORA</div>
       <h1>{token ? "Opening workspace" : register ? "Create your business workspace" : "Sign in to your workspace"}</h1>
       <p>Manage cash, upcoming payments and business decisions in one place.</p>
       {error && <div className="ws-alert" role="alert">{error}</div>}
@@ -128,19 +129,17 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
   </main>;
 
   const org = identity.workspaces.find(w => w.id === orgId);
+  const alerts = <Alerts userId={identity.id} token={token} orgId={orgId} writable={org?.role !== "viewer"} revision={revision}
+          navigate={navigate} refresh={refreshWorkspace}/>;
   return <AppShell links={navigation.map(n => ({ id: n.id, label: n.label, icon: n.icon }))}
+    finder={<WorkspaceSearch token={token} orgId={orgId} revision={revision} go={navigate} insight={view => openInsight("Insights", view)}/>}
     active={page} onNavigate={navigate} back={back} previous={previous} workspaceName={org?.name ?? "Business"}
     workspaceDetail={org?.role ?? "Business workspace"} dark={dark} onToggleTheme={onToggleTheme}
     onHome={onBack} onProfile={() => navigate("Profile")} profileName={identity.full_name}>
       <div className="page-content" key={orgId}>
-        <section className="page-heading"><div>
-          <div className="eyebrow">{page === "Overview" ? "FINANCIAL OVERVIEW" : "BUSINESS WORKSPACE"}</div>
-          <h1>{page === "Overview" ? "See beyond today." : label(page)}</h1>
-          {page === "Overview" && <p>Your business financial position, at a glance.</p>}
-        </div></section>
+        <WorkspaceHeading date={today()} title={page === "Overview" ? undefined : label(page)}
+          risk={() => openInsight("Insights", "Payment risk")}>{alerts}</WorkspaceHeading>
         {error && <div className="ws-alert" role="alert">{error}</div>}
-        <Alerts userId={identity.id} token={token} orgId={orgId} writable={org?.role !== "viewer"} revision={revision}
-          navigate={navigate} refresh={refreshWorkspace}/>
         {kinds.map(kind => renderSection(kind,
           <Records canAdjust={org?.role !== "viewer"} preset={presets[kind]} token={token} orgId={orgId} kind={kind}
             revision={revision} onChange={refreshWorkspace} onNavigate={navigate} />))}
@@ -472,10 +471,10 @@ function Records({ canAdjust, preset, token, orgId, kind, revision, onChange, on
           {kind === "accounts" && canAdjust && r.is_active && String(r.opening_date) <= today() &&
             <button className="ws-chip adjust-action" disabled={busy} onClick={() => openAdjustment(r)}>Adjust balance</button>}
           {payable && <button className="ws-chip" disabled={busy} onClick={() => open(r, true)}>{isBill ? "Pay" : "Receive"}</button>}
-          {isBill && linked && <button className="ws-link" disabled={busy} onClick={() => voidBill(r)}>Void bill</button>}
+          {isBill && linked && <button className="ws-link danger" disabled={busy} onClick={() => voidBill(r)}>Void bill</button>}
           {!linked && <>
             <button className="ws-link" disabled={busy} onClick={() => open(r)}>Edit</button>
-            <button className="ws-link" disabled={busy} onClick={() => remove(r)}>Delete</button>
+            <button className="ws-link danger" disabled={busy} onClick={() => remove(r)}>Delete</button>
           </>}
         </>;
       }}/>}
@@ -500,30 +499,21 @@ function Summary({ token, orgId, revision, onNavigate, dark, forecast = false }:
   }, [token, orgId, revision]);
   if (error) return <div className="ws-alert" role="alert">{error}</div>;
   if (!dashboard || !projection) return <p>Loading cash position…</p>;
+  if (!forecast) return <Overview dashboard={dashboard} forecast={projection} dark={dark} go={onNavigate}/>;
   const gap = Number(projection.maximum_funding_gap);
-  const metrics = forecast ? [
+  const metrics = [
     ["Cash today", projection.opening_balance, "Opening balance"], ["Expected receipts", projection.total_inflow, "Pending payments"],
     ["Scheduled expenses", projection.total_outflow, "Upcoming bills"], ["Projected closing cash", projection.closing_balance, "After scheduled activity"],
-  ] as const : [
-    ["Cash available", dashboard.available_cash, `${dashboard.accounts.length} cash accounts`], ["Expected receipts", dashboard.expected_inflow, "Pending payments"],
-    ["Planned bills", dashboard.planned_expenses, "Upcoming expenses"], ["Projected closing cash", dashboard.projected_balance, "After scheduled activity"],
   ] as const;
   return <>
 
     <div className="metrics-grid">{metrics.map(([name, amount, detail]) => <MetricCard key={name}
       label={name} value={currency(amount)} detail={detail} />)}</div>
-    {!forecast && <Balances accounts={dashboard.accounts}/>}
-    <div className={forecast ? "ws-chart-full" : "analytics-grid"}>
+    <div className="ws-chart-full">
       <section className="panel">
         <div className="panel-heading"><div><h2>Future cash balance</h2><p>Scheduled future cash movements</p></div><ChartNoAxesCombined size={22}/></div>
         <CashFlowChart forecast={projection} dark={dark}/>
       </section>
-      {!forecast && <section className="panel">
-        <div className="panel-heading"><div><h2>Where your money goes</h2><p>Last 30 days</p></div><BarChart3 size={22}/></div>
-        {dashboard.expense_categories.length ? <ExpenseChart categories={dashboard.expense_categories} dark={dark}
-          onView={category => onNavigate("transactions", expenseQuery(category, dashboard))}/>
-          : <p className="ws-help">Record expenses to see your spending breakdown.</p>}
-      </section>}
     </div>
     <section className={`ws-risk ${gap > 0 ? "ws-risk-warning" : ""}`}>
       <div><strong>{gap > 0 ? "Cash shortage expected" : "No shortage in the current schedule"}</strong>
@@ -531,20 +521,7 @@ function Summary({ token, orgId, revision, onNavigate, dark, forecast = false }:
           : "Your scheduled cash balance stays non-negative."}</p></div>
       <button className="ws-secondary" onClick={() => onNavigate("Decision Lab")}><Target size={16}/> Explore decisions</button>
     </section>
-    {!forecast && <div className="ws-actions">
-      <button className="ws-primary" onClick={() => onNavigate("transactions")}>Record a transaction <ArrowRight size={16}/></button>
-      <button className="ws-secondary" onClick={() => onNavigate("expected-payments")}>Manage receipts</button>
-      <button className="ws-secondary" onClick={() => onNavigate("budgets")}>Manage bills</button>
-    </div>}
-    <section className="panel ws-card"><h2>Cash timeline</h2>
-      {!projection.timeline.length ? <p className="ws-help">Add pending customer payments and planned bills to build your forecast.</p> :
-        <div className="ws-records">{projection.timeline.map(e => <article className="ws-record" key={e.event_id}>
-          <span className={`ws-event-icon ${e.type}`}>{e.type === "inflow" ? <ArrowDownLeft size={18}/> : <ArrowUpRight size={18}/>}</span>
-          <div><strong>{e.name}</strong><small>{formatDate(e.date)} · {e.type === "inflow" ? "Receipt" : "Bill"}</small></div>
-          <div className="ws-record-end"><b>{e.type === "inflow" ? "+" : "−"}{currency(e.amount)}</b>
-            <small>Balance {currency(e.projected_balance)}</small></div>
-        </article>)}</div>}
-    </section>
+    <CashSchedule forecast={projection} go={onNavigate}/>
   </>;
 }
 

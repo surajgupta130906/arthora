@@ -20,8 +20,9 @@ All requirements remain in scope. College project alignment is deferred.
 - Automated tests, secure configuration, deployment, monitoring and documentation.
 
 ## Visual design
-Black-dominant dark surfaces with muted crimson #80333E and #55232C for identity.
-White/blue light theme. Green, amber and red indicate financial states.
+Dark navy and white/blue themes share a blue and teal identity. Use amber for
+possible shortfalls and attention, keeping red for urgent issues, negative
+balances and destructive actions. Pair colour with text and icons.
 Charts support readable labels and selection.
 
 ## Acceptance

@@ -1,5 +1,5 @@
-import { memo, useState, type ReactNode } from "react";
-import { Activity, ArrowLeft, ArrowLeftRight, Landmark, Menu, Moon, RefreshCw, ShieldCheck, Sun, X, type LucideIcon } from "lucide-react";
+import { memo, useState, Fragment, type ReactNode } from "react";
+import { ArrowLeft, ArrowLeftRight, Landmark, Menu, Moon, RefreshCw, ShieldCheck, Sun, UserRound, X, type LucideIcon } from "lucide-react";
 
 export interface ShellLink<T extends string> {
   id: T;
@@ -8,8 +8,8 @@ export interface ShellLink<T extends string> {
 }
 
 export function AppShell<T extends string>({ links, active, onNavigate, back, previous, workspaceName, workspaceDetail,
-  demo, dark, onToggleTheme, onHome, onRefresh, refreshing = false, onProfile, profileName, children }: {
-  back?: () => void; previous?: string;
+  finder, demo, dark, onToggleTheme, onHome, onRefresh, refreshing = false, onProfile, profileName, children }: {
+  finder: ReactNode; back?: () => void; previous?: string;
   links: ShellLink<T>[]; active: T; onNavigate: (page: T) => void;
   workspaceName: string; workspaceDetail: string; demo?: boolean; dark: boolean;
   onToggleTheme: () => void; onHome: () => void; onRefresh?: () => void; refreshing?: boolean;
@@ -22,17 +22,18 @@ export function AppShell<T extends string>({ links, active, onNavigate, back, pr
   return <div className="workspace">
     {menu && <button className="mobile-overlay" aria-label="Close navigation" onClick={() => setMenu(false)} />}
     <aside className={`sidebar ${menu ? "sidebar-open" : ""}`}>
-      <div className="brand"><Activity size={27}/> ARTHORA</div>
+      <div className="brand"><img src="/arthora.svg" alt=""/> ARTHORA</div>
       <div className="workspace-label">
         <div className="company-icon"><Landmark size={20}/></div>
-        <div className="workspace-label-text"><strong>{workspaceName}</strong><small>{workspaceDetail}</small></div>
+        <div className="workspace-label-text"><strong title={workspaceName}>{workspaceName}</strong><small>{workspaceDetail}</small></div>
       </div>
-      <div className="nav-caption">WORKSPACE</div>
-      <nav aria-label="Workspace navigation">{links.map(({ id, label, icon: Icon }) =>
+      <nav aria-label="Workspace navigation">{links.map(({ id, label, icon: Icon }) => <Fragment key={id}>
+        {(id === "Overview" || id === "Forecast" || id === "Profile") &&
+          <div className="nav-caption">{id === "Overview" ? "Workspace" : id === "Forecast" ? "Planning" : "Settings"}</div>}
         <button key={id} className={`nav-item ${active === id ? "active" : ""}`}
           aria-current={active === id ? "page" : undefined} onClick={() => navigate(id)}>
           <Icon size={19}/>{label}
-        </button>)}</nav>
+        </button></Fragment>)}</nav>
       <div className="sidebar-bottom">
         <div className="demo-notice">
           <ShieldCheck size={20}/>
@@ -55,8 +56,11 @@ export function AppShell<T extends string>({ links, active, onNavigate, back, pr
           <span className="breadcrumb">{back ? current : "Workspace / " + current}</span>
         </div>
         <div className="header-actions">
+          {finder}
           {demo && <span className="demo-badge"><span className="live-dot"/> Demo mode</span>}
-          {onProfile && <button className="shell-profile" onClick={onProfile}>{profileName || "Profile"}</button>}
+          {onProfile && <button className="shell-profile" onClick={onProfile} title={profileName || "Profile"} aria-label={profileName || "Profile"}>
+            <UserRound size={17} aria-hidden/><span>{profileName || "Profile"}</span>
+          </button>}
           {onRefresh && <button className="icon-button" onClick={onRefresh} disabled={refreshing} aria-label="Refresh data"><RefreshCw size={18}/></button>}
           <button className="icon-button" onClick={onToggleTheme} aria-label="Toggle theme">{dark ? <Sun size={19}/> : <Moon size={19}/>}</button>
         </div>

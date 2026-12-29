@@ -38,10 +38,10 @@ export default function PaymentActions({ pending, risk, selected, select, open, 
       || (b.impact?.request_total ?? 0) - (a.impact?.request_total ?? 0)
       || (b.score?.late_probability ?? -1) - (a.score?.late_probability ?? -1) || a.p.id - b.p.id);
   const active = list.find(row => row.p.id === selected) ?? list[0];
-  if (!active) return <section className="panel">No pending payments to assess.</section>;
+  if (!active) return <section id="risk-invoices" tabIndex={-1} className="panel">No pending payments to assess.</section>;
   const { p, score, impact } = active;
   const quality = risk.quality;
-  return <section className="panel ws-card pay-actions">
+  return <section id="risk-invoices" tabIndex={-1} className="panel ws-card pay-actions">
     <div className="ins-tools"><h2>Which customers should I contact first?</h2>
       {quality && <small>Scored {quality.scored} of {quality.pending} · {quality.history_count} dated receipts</small>}
     </div>

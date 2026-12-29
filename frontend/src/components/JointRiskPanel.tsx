@@ -42,7 +42,7 @@ export default function JointRiskPanel({ joint, simulation, revision, choice, ch
   const compare = () => review({revision, payments: moves.map(m => ({
     id: m.payment_id, name: m.name, days: m.delay_days, scheduled: m.original_date, amount: Number(m.amount),
   }))});
-  return <section className="panel ws-card joint">
+  return <section id="risk-combined" tabIndex={-1} className="panel ws-card joint">
     <div className="ins-tools"><h2>What if several payments arrive late?</h2>
       <small><Layers size={15}/> Full schedule · {joint.count} pending</small></div>
     <div className="joint-range">

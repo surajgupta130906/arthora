@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowUpRight, ArrowUpDown, ChevronLeft, ChevronRight, Landmark,
   CalendarDays, ReceiptText, Search, SlidersHorizontal } from "lucide-react";
 import { currency, formatDate } from "../lib/format";
@@ -38,7 +38,7 @@ export default function RecordList({ records, kind, actions, preset }: {
   // A drill-down receives a distinct query object. Keep previous searches
   // and pages available when Back restores its original preset.
   const [lists, setLists] = useState(() => new Map<Query | undefined, ListView>());
-  const view = lists.get(preset) ?? { query: preset ?? initialQuery(kind), page: 0, expanded: Boolean(preset) };
+  const view = lists.get(preset) ?? { query: preset ?? initialQuery(kind), page: 0, expanded: Boolean(preset && !preset.filters.id) };
   const { query, page, expanded } = view;
   function change(patch: Partial<ListView>) {
     const next = new Map(lists);
@@ -48,6 +48,15 @@ export default function RecordList({ records, kind, actions, preset }: {
     setLists(next);
   }
   const summary = useRef<HTMLDivElement>(null);
+  const seen = useRef(new WeakSet<Query>());
+  useEffect(() => {
+    if (!preset || seen.current.has(preset)) return;
+    seen.current.add(preset);
+    const ledger = summary.current?.closest(".ledger");
+    if (ledger && ledger.getBoundingClientRect().top > window.innerHeight / 2) {
+      ledger.scrollIntoView({block: "start"});
+    }
+  }, [preset]);
   function goToPage(number: number) {
     change({ page: number });
     summary.current?.focus({preventScroll: true});
@@ -68,6 +77,10 @@ export default function RecordList({ records, kind, actions, preset }: {
   const changed = filterCount || query.search || query.sort !== initialQuery(kind).sort;
   const fields = settings.fields.filter(field => query.filters[field] || records.some(r => r[field] != null));
 
+  const quick = kind === "transactions" ? "transaction_type" : kind === "accounts" ? "is_active" : "status";
+  const options = [...new Set(records.map(r => filterValue(r, quick)).filter(v => v != null).map(String))];
+  const choices = ["", ...options];
+  const setQuick = (value: string) => update({filters: {...query.filters, [quick]: value}});
   function selectField(field: string) {
     const options = new Map<string, string>();
     for (const r of records) {
@@ -86,10 +99,14 @@ export default function RecordList({ records, kind, actions, preset }: {
   }
 
   return <section className="panel ledger">
+    {options.length > 1 && !query.filters.id && <div className="ledger-quick" role="group" aria-label="Quick filters">
+      {choices.map(value => <button key={value} aria-pressed={(query.filters[quick] || "") === value}
+        onClick={() => setQuick(value)}>{value ? display(quick, value) : labels[quick]}</button>)}
+    </div>}
     <div className="ledger-toolbar">
       <label className="ledger-control ledger-search"><Search size={17}/>
         <input type="search" aria-label={settings.search} placeholder={settings.search} value={query.search}
-          onChange={e => update({ search: e.target.value })}/></label>
+          onChange={e => update({ search: e.target.value, filters: { ...query.filters, id: "" } })}/></label>
       <label className="ledger-control"><ArrowUpDown size={16}/>
         <select aria-label="Sort records" value={query.sort} onChange={e => update({ sort: e.target.value as SortOrder })}>
           {Object.entries(sortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -107,6 +124,8 @@ export default function RecordList({ records, kind, actions, preset }: {
       </label>)}</>}
     </div>}
     <div className="ledger-summary" ref={summary} tabIndex={-1}>
+      {query.filters.id && <button className="ws-chip" onClick={() => update({ filters: {...query.filters, id: ""} })}>
+        Record #{query.filters.id} ×</button>}
       <span role="status">{list.length ? `${offset+1}–${Math.min(offset+pageSize, list.length)} of ${list.length}` : "0 results"}
         {list.length < filtered.length && " · Similar bills grouped by due date"}
         {filtered.length !== records.length && ` · ${records.length} records total`}

@@ -22,7 +22,7 @@
 }
 .ins-options button:hover, .ins-entry:hover, .ins-plot button:hover { background: var(--elevated); }
 .application .ins-options button[aria-pressed=true] { color: white; background: var(--accent); }
-.ins-options b { padding: 1px 5px; border-radius: 6px; background: var(--red); color: var(--surface); }
+.ins-options b { padding: 1px 5px; border-radius: 6px; background: var(--gold); color: var(--surface); }
 .ins-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ins-metric { display: grid; gap: 9px; }
 .ins-metric > span { font-size: 14px; color: var(--muted); }
@@ -58,7 +58,7 @@
 .ins-plot small { display: block; }
 .ins-plot i { width: min(36%, 16px); border-radius: 4px 4px 0 0; }
 .ins-key span:first-child::before, .ins-plot i:first-child { background: #19b494; }
-.ins-key span:last-child::before, .ins-plot i:last-child { background: #f37b54; }
+.ins-key span:last-child::before, .ins-plot i:last-child { background: #e1a13c; }
 .ins-detail { background: var(--elevated); padding: 16px; border-radius: 12px; font-size: 14px; }
 .ins-detail > :is(button, div) { width: 100%; padding: 9px 0; }
 .ins-detail button { color: var(--accent-text); background: transparent; border: none; }
@@ -93,6 +93,6 @@
 .insights .ins-summary .ws-link { font: inherit; font-weight: 600; padding: 0; text-decoration: underline; }
 .risk-key { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; color: var(--muted); }
 .risk-scale { display: block; height: 5px; border-radius: 4px; background: var(--border); margin: 8px 0; }
-.risk-scale i { display: block; height: 100%; border-radius: 4px; background: var(--red); }
+.risk-scale i { display: block; height: 100%; border-radius: 4px; background: var(--gold); }
 .risk-plot { width: 100%; min-width: 0; overflow: hidden; }
 .risk-plot .echarts-for-react { width: 100%; min-width: 0; }

@@ -6,13 +6,21 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
-## Iteration 5.2 · Payment and cash risk
+## Iteration 5.3 · Cash overview and workspace search
 
-Use branch `feature/iteration-5-2`. This update uses the existing
+Use branch `feature/iteration-5-3`. This update uses the existing
 Iteration 5 schema. If still on Iteration 4.5, stop the API and
 [back up and migrate your local database](docs/ITERATION_5.md#local-update-on-windows)
 to `c518af09e326` for saved predictions.
-Start both servers. Open **Insights → Payment risk → Run analysis**.
+Start both servers. The demo and signed-in workspace share a cash overview.
+
+- Select a balance card to open its records. Choose a scheduled receipt
+  or bill on the timeline to see its exact record.
+- Use **Search workspace** or **Ctrl+K** (**Cmd+K** on Mac) to find a
+  customer, bill, transaction, account or report. Use **Back** to return
+  to a previous search or draft.
+- Open **Payment risk → Run analysis** and use the report shortcuts to
+  compare combined delays, customers, cash scenarios and prediction quality.
 
 - With two or more pending invoices, check the combined receipt scenarios.
   Compare the bills affected, early collection amounts and deadlines.

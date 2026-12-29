@@ -18,7 +18,7 @@ export default function CashFlowChart({ forecast, baseline, dark = true }: {
   const events = forecast.timeline.filter(e => e.date === dates[index]);
   const timestamps = dates.map(date => new Date(date + "T00:00:00").getTime());
   const foreground = dark ? "#b4b5bf" : "#526078";
-  const border = dark ? "#313136" : "#dce4ee";
+  const border = dark ? "#2c3e58" : "#dce4ee";
   const accent = dark ? "#40d9c1" : "#2563eb";
   const comparison = dark ? "#c4a0ff" : "#8b45da";
   const options: EChartsOption = {
@@ -26,7 +26,7 @@ export default function CashFlowChart({ forecast, baseline, dark = true }: {
     animationDuration: 400,
     tooltip: {
       trigger: "axis", confine: true, renderMode: "richText",
-      backgroundColor: dark ? "#202027" : "#fff", borderColor: border,
+      backgroundColor: dark ? "#10192c" : "#fff", borderColor: border,
       textStyle: { color: dark ? "#f5f5f5" : "#0f172a", fontSize: 12 },
       axisPointer: { snap: true, lineStyle: { color: foreground, type: "dashed" } },
       formatter: params => {
@@ -61,7 +61,7 @@ export default function CashFlowChart({ forecast, baseline, dark = true }: {
         colorStops: [{ offset: 0, color: accent + "65" }, { offset: 1, color: accent + "04" }],
       } },
       markLine: { silent: true, symbol: "none", data: [{ yAxis: 0 }],
-        lineStyle: { color: "#ef5969", type: "dashed" }, label: { show: false } },
+        lineStyle: { color: "#ce973f", type: "dashed" }, label: { show: false } },
     }, ...(original ? [{
       name: "Original plan", type: "line" as const, step: "end" as const, symbol: "none",
       data: original.map((v, i) => [timestamps[i], v]),
@@ -81,7 +81,7 @@ export default function CashFlowChart({ forecast, baseline, dark = true }: {
       <span>Peak shortage<strong className={totals.gap ? "negative" : ""}>{currency(totals.gap)}</strong></span>
     </div>
     {dates.length === 1 ? <p className="ws-help">No future dates scheduled. Add a receipt or bill to see the trend.</p> :
-      <ReactECharts option={options} notMerge style={{height: 280}} onEvents={{
+      <ReactECharts option={options} notMerge style={{height: baseline ? 280 : 230}} onEvents={{
         click: (p: { dataIndex: number }) => { if (dates[p.dataIndex]) setPicked(dates[p.dataIndex]); },
       }}/>}
     <div className="chart-inspector">

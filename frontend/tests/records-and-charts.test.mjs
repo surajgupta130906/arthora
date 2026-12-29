@@ -79,3 +79,20 @@ test("group repeated bill IDs and exact copies before pagination, keep separate 
   assert.deepEqual(groupBills(records).map(g=>g.map(b=>b.id)),[[1,2],[3],[4],[5]]);
   assert.equal(groupBills(records,false).length,records.length);
 });
+
+test("workspace search matches Indian rupee amounts and names across ledgers", () => {
+  for (const kind of ["accounts","transactions","expected-payments","budgets"]) {
+    const records = [{id:1, name:"Patna store", amount:"100000"}, {id:2, name:"Patna market", amount:"2000.50"}];
+    const search = term => selectRecords(records,kind,{...initialQuery(kind),search:term}).map(r=>r.id);
+    assert.deepEqual(search("pat ₹1,00,000.00"), [1]);
+    assert.deepEqual(search("₹ 2,000.50"), [2]);
+    assert.deepEqual(search("#2 market"), [2]);
+  }
+  assert.deepEqual(run({search:"trans freight 5 dec"}),[21]);
+});
+
+test("opening a specific result never includes a different matching ID", () => {
+  assert.deepEqual(run({filters:{id:"2"}}), []);
+  assert.deepEqual(run({filters:{id:"20"}}), [20]);
+  assert.deepEqual(run({filters:{transaction_type:"inflow"}}), [22]);
+});
