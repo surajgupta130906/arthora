@@ -11,7 +11,7 @@ from app.modules.intelligence.payments import synthetic_invoices, train_delay_mo
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=Path("artifacts/demo-delay-v1.joblib"))
+    parser.add_argument("--output", type=Path, default=Path("artifacts/demo-delay-v2.joblib"))
     args = parser.parse_args()
     invoices = synthetic_invoices(date(2024, 1, 1))
     model, metrics = train_delay_model(invoices, date(2024, 10, 1))

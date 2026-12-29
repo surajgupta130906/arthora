@@ -91,3 +91,8 @@
 }
 .insights .ins-summary { font-size: 15px; line-height: 1.6; margin-bottom: 5px; }
 .insights .ins-summary .ws-link { font: inherit; font-weight: 600; padding: 0; text-decoration: underline; }
+.risk-key { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; color: var(--muted); }
+.risk-scale { display: block; height: 5px; border-radius: 4px; background: var(--border); margin: 8px 0; }
+.risk-scale i { display: block; height: 100%; border-radius: 4px; background: var(--red); }
+.risk-plot { width: 100%; min-width: 0; overflow: hidden; }
+.risk-plot .echarts-for-react { width: 100%; min-width: 0; }

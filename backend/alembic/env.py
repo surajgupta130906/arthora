@@ -25,6 +25,7 @@ from app.modules.finance.models import (
 )
 
 from app.modules.budgets.models import BudgetItem
+from app.modules.intelligence.models import RiskModel, RiskPrediction
 
 
 config = context.config

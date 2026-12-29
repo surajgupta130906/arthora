@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.dates import business_today
 from app.modules.budgets.variance import monthly_variance
+from app.modules.intelligence.models import RiskModel, RiskPrediction  # Register workspace tables.
 from app.database.session import get_db
 from app.modules.workspace.categories import router as categories_router
 from app.modules.workspace.settlements import Posting, apply_record
@@ -363,6 +364,17 @@ def analytics(org_id: int, member: Membership = Depends(workspace_member), db: S
 def risk_intelligence(org_id: int, member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):
     from app.modules.intelligence.workspace import workspace_risk
     return workspace_risk(db, org_id, business_today())
+
+
+@router.post("/risk-intelligence")
+def track_risk(org_id: int, member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    from app.modules.intelligence.workspace import workspace_risk
+    try:
+        return workspace_risk(db, org_id, business_today(), save=True)
+    except IntegrityError:
+        # Simultaneous runs share the same history and first-prediction keys.
+        db.rollback()
+        return workspace_risk(db, org_id, business_today(), save=True)
 
 
 class CsvImport(Record):

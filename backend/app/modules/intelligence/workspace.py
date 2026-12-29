@@ -1,11 +1,18 @@
-"""Workspace-scoped analytics and on-demand baseline model evaluation."""
-from datetime import date, timedelta
+"""Workspace-scoped analytics, versioned training and prospective evaluation."""
+from dataclasses import asdict
+from datetime import date
+from hashlib import sha256
+import json
+from statistics import mean
+
+from sqlalchemy import select
 
 from app.modules.finance.service import get_expected_payments, get_transactions
 from app.modules.forecasting.router import build_forecast_events
 from app.modules.intelligence.analytics import spending_analytics
 from app.modules.intelligence.liquidity import simulate_liquidity
-from app.modules.intelligence.payments import Invoice, train_delay_model
+from .models import RiskModel, RiskPrediction
+from .payments import VERSION, DelayModel, Invoice, customer_key, train_delay_model
 
 
 def workspace_analytics(db, org_id: int):
@@ -14,37 +21,111 @@ def workspace_analytics(db, org_id: int):
     return spending_analytics(records)
 
 
-def workspace_risk(db, org_id: int, today: date):
-    payments = get_expected_payments(db, org_id)
-    history = []
+def digest(value):
+    return sha256(json.dumps(value, default=str, separators=(",", ":")).encode()).hexdigest()
+
+
+def invoice_key(item):
+    return digest([item.id, customer_key(item.customer), item.issued, item.due, str(item.amount.normalize())])
+
+
+def prepare(payments, today):
+    history, pending = [], []
+    excluded = {"missing_dates": 0, "invalid": 0, "future": 0}
     for p in payments:
-        if p.issued_date and p.received_date and p.status == "received" and p.received_date <= today:
-            history.append(Invoice(p.id, p.source_name, p.issued_date, p.due_date, p.amount, p.received_date))
-    history.sort(key=lambda i: (i.issued, i.id))
-    if len(history) < 30:
-        return {"status": "insufficient_data", "reason": "At least 30 dated historical payments are required.",
-                "history_count": len(history)}
-    cutoff = history[int(len(history) * 0.8)].issued
-    try:
-        model, metrics = train_delay_model(history, cutoff)
-    except ValueError as error:
-        return {"status": "insufficient_data", "reason": str(error), "history_count": len(history)}
-    predictions = []
-    risks = {}
-    for p in payments:
-        if p.status != "pending" or not p.issued_date or p.issued_date > today:
+        if p.status not in ("received", "pending"):
             continue
-        invoice = Invoice(p.id, p.source_name, p.issued_date, p.due_date, p.amount)
-        prediction = model.predict(invoice, history, today)
-        baseline_date = max(today, p.expected_date)
-        elapsed = max(0, (baseline_date - p.due_date).days)
-        if p.due_date < today:
-            prediction["late_probability"] = 1.0
-        risks[p.id] = (prediction["late_probability"],
-                       max(1.0, min(90.0, prediction["estimated_days_if_late"] - elapsed)))
-        predictions.append(prediction)
+        paid = p.received_date if p.status == "received" else None
+        if not p.issued_date or (p.status == "received" and not paid):
+            excluded["missing_dates"] += 1
+        elif p.issued_date > today or (paid and paid > today):
+            excluded["future"] += 1
+        else:
+            try:
+                item = Invoice(p.id, p.source_name, p.issued_date, p.due_date, p.amount, paid)
+            except ValueError:
+                excluded["invalid"] += 1
+                continue
+            (history if paid else pending).append(item)
+    history.sort(key=lambda i: (i.issued, i.id))
+    return history, pending, excluded
+
+
+def monitor(observations, history, pending):
+    # Match immutable terms. A correction, removal or reversal cannot create a false outcome.
+    known = {invoice_key(i): i for i in history}
+    open_keys = {invoice_key(i) for i in pending}
+    errors, baseline, days = [], [], []
+    waiting = 0
+    for entry in observations:
+        if entry.invoice_key in open_keys:
+            waiting += 1
+            continue
+        item = known.get(entry.invoice_key)
+        if not item or item.paid <= entry.predicted_on:
+            continue
+        late = item.paid > item.due
+        score = entry.prediction
+        errors.append((score["late_probability"] - late) ** 2)
+        baseline.append((score["baseline_probability"] - late) ** 2)
+        if late:
+            days.append(abs(score["estimated_days_if_late"] - (item.paid - item.due).days))
+    return {
+        "evaluated": len(errors), "waiting": waiting, "excluded": len(observations) - waiting - len(errors),
+        "brier": mean(errors) if errors else None, "baseline_brier": mean(baseline) if baseline else None,
+        "late_days_mae": mean(days) if days else None,
+        "review": len(errors) >= 20 and mean(errors) > mean(baseline),
+    }
+
+
+def workspace_risk(db, org_id: int, today: date, *, save=False):
+    payments = get_expected_payments(db, org_id)
+    history, pending, excluded = prepare(payments, today)
+    quality = {"excluded": excluded, "history_count": len(history), "scored": len(pending),
+               "pending": sum(p.status == "pending" for p in payments)}
+    observations = db.scalars(select(RiskPrediction).where(RiskPrediction.organization_id == org_id)).all()
+    fingerprint = digest([VERSION, [(invoice_key(i), i.paid) for i in history]])
+    record = db.scalar(select(RiskModel).where(
+        RiskModel.organization_id == org_id, RiskModel.fingerprint == fingerprint))
+    reused = record is not None
+    if record:
+        model, metrics = DelayModel(**record.parameters), record.evaluation
+    else:
+        try:
+            if len(history) < 30:
+                raise ValueError("At least 30 dated historical payments are required.")
+            model, metrics = train_delay_model(history, history[len(history) * 4 // 5].issued)
+        except ValueError as error:
+            return {"status": "insufficient_data", "reason": str(error), "history_count": len(history),
+                    "quality": quality, "monitoring": monitor(observations, history, pending)}
+        if save:
+            record = RiskModel(organization_id=org_id, fingerprint=fingerprint, trained_on=today,
+                               parameters=asdict(model), evaluation=metrics)
+            db.add(record)
+            db.flush()
+    predictions, risks, due_dates = [], {}, {}
+    saved = {row.invoice_key for row in observations}
+    for item, score in zip(pending, model.predict_pending(pending, history), strict=True):
+        if item.due < today:
+            score["late_probability"] = 1.0
+        elif save and invoice_key(item) not in saved:
+            entry = RiskPrediction(organization_id=org_id, model_id=record.id,
+                                   invoice_key=invoice_key(item), predicted_on=today, prediction=score)
+            observations.append(entry)
+            db.add(entry)
+        predictions.append(score)
+        risks[item.id] = (score["late_probability"], score["estimated_days_if_late"])
+        due_dates[item.id] = item.due
     opening, events = build_forecast_events(db, org_id)
-    return {"status": "estimated", "evaluation": metrics, "payments": predictions,
-            "liquidity": simulate_liquidity(opening, events, risks),
-            "limitations": "Undated pending payments use their scheduled dates. Models use settled invoices only. "
-                           "Delays are simulated independently. Validate on representative data before decisions."}
+    result = {
+        "status": "estimated", "evaluation": metrics, "payments": predictions, "quality": quality,
+        "registry": {"id": record.id if record else None, "trained_on": record.trained_on if record else None,
+                     "version": VERSION, "reused": reused},
+        "monitoring": monitor(observations, history, pending),
+        "liquidity": simulate_liquidity(opening, events, risks, as_of=today, due_dates=due_dates),
+        "limitations": "Only settled invoices train the model. Customer history is measured before issue. "
+                       "Missing dates use the scheduled cash flow. Unpaid invoices may behave differently.",
+    }
+    if save:
+        db.commit()
+    return result

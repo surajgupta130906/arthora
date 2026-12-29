@@ -125,7 +125,25 @@ export interface MultipleDelayScenario {
   has_shortage: boolean;
 }
 
+export interface CashRisk {
+  shortfall_probability: number;
+  funding_gap_p50: number;
+  funding_gap_p90: number;
+  closing_balance_p10: number;
+  closing_balance_p50: number;
+  closing_balance_p90: number;
+}
+
 export interface Intelligence {
+  quality?: {
+    history_count: number; pending: number; scored: number;
+    excluded: { missing_dates: number; future: number; invalid: number };
+  };
+  registry?: { id: number | null; version: string; trained_on: string | null; reused: boolean };
+  monitoring?: {
+    evaluated: number; waiting: number; excluded: number; brier: number | null;
+    baseline_brier: number | null; late_days_mae: number | null; review: boolean;
+  };
   data_source: string;
   evaluation: {
     train_count: number;
@@ -135,6 +153,9 @@ export interface Intelligence {
     late_days_mae: number | null;
     cutoff: string;
     selected_model: string;
+    validation_count: number; calibration_count: number; excluded_count: number;
+    selected_brier: number; calibrated: boolean; limited_validation: boolean;
+    days_method: string; baseline_mae: number | null; late_count: number;
   };
   payments: {
     payment_id: number;
@@ -142,13 +163,11 @@ export interface Intelligence {
     estimated_days_if_late: number;
     history_count: number;
     model_version: string;
+    prior_late_rate: number;
   }[];
-  liquidity: {
-    shortfall_probability: number;
-    funding_gap_p50: number;
-    funding_gap_p90: number;
-    closing_balance_p10: number;
-    closing_balance_p50: number;
+  liquidity: CashRisk & {
+    horizons: Record<string, CashRisk>;
+    timeline: { date: string; scheduled: number; p10: number; p50: number; p90: number }[];
     simulations: number;
     assumption: string;
   };

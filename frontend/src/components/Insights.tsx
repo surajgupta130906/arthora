@@ -5,6 +5,7 @@ import { currency, formatDate } from "../lib/format";
 import { customerQuery, expenseQuery, initialQuery, type Query } from "../lib/recordQuery";
 import type { Intelligence } from "../types/finance";
 import type { WorkspacePage } from "./workspaceNavigation";
+import RiskChart from "./charts/RiskChart";
 import ExpenseChart from "./charts/ExpenseChart";
 import "./Insights.css";
 
@@ -34,30 +35,31 @@ type Navigate = (page: WorkspacePage, query?: Query) => void;
 const views = { "Cash flow": ChartColumn, Customers: Users, "Payment risk": ShieldQuestion };
 type View = keyof typeof views;
 
-function useReport<T>(token: string, path: string, revision: number, request: number) {
+function useReport<T>(token: string, path: string, revision: number, request: number, track = false) {
   const [result, setResult] = useState<{ path: string; revision: number; request: number; data?: T }>();
   useEffect(() => {
     if (!request) return;
     const controller = new AbortController();
     const key = { path, revision, request };
-    workspaceClient(token).get<T>(path, { signal: controller.signal })
+    workspaceClient(token).request<T>({ url: path, method: track ? "post" : "get", signal: controller.signal })
       .then(({ data }) => { if (!controller.signal.aborted) setResult({ ...key, data }); })
       .catch(() => { if (!controller.signal.aborted) setResult(key); });
     return () => controller.abort();
-  }, [token, path, revision, request]);
+  }, [token, path, revision, request, track]);
   return result?.path === path && result.revision === revision && result.request === request ? result : undefined;
 }
 
-export default function Insights({ token = "", orgId, revision = 0, dark, onNavigate }: {
-  token?: string; orgId?: number; revision?: number; dark: boolean; onNavigate: Navigate;
+export default function Insights({ token = "", orgId, revision = 0, writable = false, dark, onNavigate }: {
+  token?: string; orgId?: number; revision?: number; writable?: boolean; dark: boolean; onNavigate: Navigate;
 }) {
   const [view, setView] = useState<View>("Cash flow");
   const [days, setDays] = useState(30);
   const [retry, setRetry] = useState(1);
+  const [horizon, setHorizon] = useState(30);
   const [runs, setRuns] = useState(orgId ? 0 : 1);
   const path = orgId ? "/workspaces/" + orgId : "/demo";
   const report = useReport<Report>(token, path + "/insights", revision, retry);
-  const risk = useReport<Risk>(token, path + (orgId ? "/risk-intelligence" : "/intelligence"), revision, runs);
+  const risk = useReport<Risk>(token, path + (orgId ? "/risk-intelligence" : "/intelligence"), revision, runs, !!orgId && writable);
   if (!report) return <p role="status">Loading business insights…</p>;
   const data = report.data;
   if (!data) return <div className="ws-alert" role="alert">Couldn’t load insights.
@@ -100,6 +102,7 @@ export default function Insights({ token = "", orgId, revision = 0, dark, onNavi
           <strong>{data.receipts.dated_count} dated receipts · Minimum 30</strong>
           {data.receipts.dated_count < 30 && <progress max={30} value={data.receipts.dated_count} aria-label="Minimum payment history"/>}
           <p className="ws-help">Record the invoice issue date, due date and actual receipt date. The model needs both late and on-time payments across different dates.</p>
+          {writable && <p className="ws-help">Running analysis saves the model and tracks first predictions as your records change. Your balances stay unchanged.</p>}
         </div>}
         {runs > 0 && !risk && <p role="status">Testing different payment dates…</p>}
         {risk && !risk.data && <p role="alert">Couldn’t run the analysis. <button className="ws-link" onClick={() => setRuns(n => n + 1)}>Try again</button></p>}
@@ -108,7 +111,7 @@ export default function Insights({ token = "", orgId, revision = 0, dark, onNavi
           <button className="ws-link" onClick={() => onNavigate("Decision Lab")}>Test a delay manually →</button></div>}
       </div>
       {risk?.data && risk.data.status !== "insufficient_data" &&
-        <RiskResults risk={risk.data} pending={data.receipts.pending} navigate={onNavigate} open={openPayments}/>}
+        <RiskResults dark={dark} horizon={horizon} setHorizon={setHorizon} risk={risk.data} pending={data.receipts.pending} navigate={onNavigate} open={openPayments}/>}
     </section>}
   </div>;
 }
@@ -269,23 +272,40 @@ function Customers({ receipts, open }: { receipts: Receipts; open: OpenPayments 
 }
 
 const percent = (n: number) => (100 * n).toFixed(1) + "%";
-function RiskResults({ risk, pending, navigate, open }: {
+function RiskResults({ risk, pending, navigate, open, horizon, setHorizon, dark }: {
+  dark: boolean; horizon: number; setHorizon: (days: number) => void;
   risk: Exclude<Risk, { status: "insufficient_data" }>; pending: Receipt[]; navigate: Navigate; open: OpenPayments;
 }) {
-  const { liquidity, evaluation } = risk;
+  const { liquidity, evaluation, registry, monitoring, quality } = risk;
+  const windowRisk = liquidity.horizons[String(horizon)] ?? liquidity;
+  const baseline = evaluation.selected_model === "customer-baseline-v1";
   const scores = new Map(risk.payments.map(s => [s.payment_id, s]));
   return <>
     <section className="panel ws-card">
-      <h2>Cash shortage scenarios</h2>
-      <div className="ins-charts">
-        <div className="ins-detail"><strong>{percent(liquidity.shortfall_probability)} of scenarios</strong>
-          <p className="ws-help">Cash dropped below zero in {Math.round(liquidity.shortfall_probability * liquidity.simulations)} of {liquidity.simulations} simulations.</p>
+      <div className="ins-tools">
+        <h2>Cash shortage scenarios</h2>
+        <div className="ins-options" role="group" aria-label="Risk horizon">
+          {[7, 30, 60, 0].map(n => <button key={n} aria-pressed={horizon === n} onClick={() => setHorizon(n)}>
+            {n ? n + " days" : "All dates"}
+          </button>)}
         </div>
-        <div className="ins-detail"><strong>{currency(liquidity.funding_gap_p90)} funding gap</strong>
+      </div>
+      <div className="ins-charts">
+        <div className="ins-detail"><strong className={windowRisk.shortfall_probability ? "negative" : "positive"}>{percent(windowRisk.shortfall_probability)} with a cash shortage</strong>
+          <p className="ws-help">Cash dropped below zero in {Math.round(windowRisk.shortfall_probability * liquidity.simulations)} of {liquidity.simulations} simulations.</p>
+        </div>
+        <div className="ins-detail"><strong>{currency(windowRisk.funding_gap_p90)} funding gap</strong>
           <p className="ws-help">In about 9 out of 10 scenarios, the largest cash shortage was this amount or less.</p>
         </div>
       </div>
-      <p className="ws-help">These estimates assume payments arrive eventually and delays happen independently. Real outcomes can differ.</p>
+      {horizon > 0 && <RiskChart days={horizon} timeline={liquidity.timeline} dark={dark}/>}
+      <div className="ins-row" aria-live="polite">
+        <span>{horizon ? "Typical closing cash after " + horizon + " days" : "Closing cash after all payments"}</span>
+        <strong>{currency(windowRisk.closing_balance_p50)}</strong>
+      </div>
+      {horizon > 0 && <p className="ws-help">The middle 80% of simulated closing balances range from {currency(windowRisk.closing_balance_p10)} to {currency(windowRisk.closing_balance_p90)}.
+        Receipts arriving after day {horizon} are excluded from this balance.</p>}
+      <p className="ws-help">Scenarios assume independent delays and eventual collection. Receipts count before bills on the same day.</p>
       <div className="ws-actions">
         <button className="ws-primary" onClick={() => navigate("Decision Lab")}>Test a delay in Decision Lab <ArrowRight size={16}/></button>
         <button className="ws-secondary" onClick={() => navigate("Forecast")}>Open cash forecast</button>
@@ -294,20 +314,48 @@ function RiskResults({ risk, pending, navigate, open }: {
     <section className="panel">
       <h2>Which payments could be late?</h2>
       <p className="ws-help">{pending.length ? "Estimates use payment history. Overdue labels use the actual due date." : "No pending payments to assess."}</p>
+      {quality && <p className="ws-help">Scored {quality.scored} of {quality.pending} pending payments using {quality.history_count} dated receipts.
+        {Object.values(quality.excluded).some(n => n > 0) && <> Across all payments, {quality.excluded.missing_dates} lack dates, {quality.excluded.future} have future issue or receipt dates and {quality.excluded.invalid} have invalid details.</>}</p>}
       {pending.map(p => {
         const score = scores.get(p.id);
         return <button className="ins-entry" key={p.id} onClick={() => open(p.name, "pending")}>
           <span><strong>{p.name} · {currency(p.outstanding)}</strong><small>Due {formatDate(p.due)} →</small></span>
           {p.days_until_due < 0 ? <strong className="negative">Already overdue</strong> : score ?
             <span><strong>{percent(score.late_probability)} chance of delay</strong>
-              <small>{score.estimated_days_if_late.toFixed(1)} days if late · {score.history_count ? score.history_count + " prior receipts" : "No prior customer receipts"}</small>
+              <span aria-hidden="true" className="risk-scale"><i style={{width: percent(score.late_probability)}}/></span>
+              <small>{score.estimated_days_if_late.toFixed(1)} days if late · {score.history_count ? percent(score.prior_late_rate) + " late across " + score.history_count + " receipts before issue" : "No customer receipts before issue"}</small>
             </span> : <span>No estimate<small>{p.can_estimate ? "Review payment details" : "Check the invoice issue date"}</small></span>}
         </button>;
       })}
-      <details><summary>How reliable are these estimates?</summary>
-        <p className="ws-help">The model learned from {evaluation.train_count} payments and was checked on {evaluation.test_count} later payments.
-          Its probability error (Brier score) was {evaluation.brier.toFixed(3)} compared with {evaluation.baseline_brier.toFixed(3)} for a simple baseline. Lower is better.
-          Selected method · {evaluation.selected_model.replaceAll("_", " ")}.</p>
+    </section>
+    <section className="panel ws-card">
+      <div className="ins-tools">
+        <h2>Prediction quality</h2>
+        {registry && <span className="ws-help">{registry.version} · {registry.id ?
+          "Model #" + registry.id + " · " + formatDate(registry.trained_on!) : "Unsaved preview"}</span>}
+      </div>
+      <p>{baseline ? "Using customer payment history, with the business average for new customers." :
+        "Using a " + (evaluation.calibrated ? "calibrated " : "") + "logistic model of invoice terms, value and past payments."}</p>
+      {evaluation.limited_validation && <p className="ws-help">Too few varied examples to compare methods reliably. Using the simpler estimate.</p>}
+      {evaluation.selected_brier > evaluation.baseline_brier && <p className="ws-alert">The simpler method performed better on the final test. Treat these estimates with caution.</p>}
+      <div className="ins-row"><span>Independent historical test</span><strong>{evaluation.test_count} receipts</strong></div>
+      <div className="ins-row"><span>Average error on late payments</span>
+        <strong>{evaluation.late_days_mae == null ? "No late examples" : evaluation.late_days_mae.toFixed(1) + " days"}</strong></div>
+      {monitoring && <>
+        <div className="ins-row"><span>Tracked predictions across versions</span>
+          <strong>{monitoring.evaluated} checked · {monitoring.waiting} awaiting payment</strong></div>
+        {monitoring.review && <p className="ws-alert">Tracked results favour the simple estimate. Review payment details and compare scenarios before making commitments.</p>}
+        {monitoring.brier == null ? <p className="ws-help">Tracking compares the first saved estimate with payments received on a later day.</p> :
+          <p className="ws-help">Tracked probability error {monitoring.brier.toFixed(3)} · customer baseline {monitoring.baseline_brier?.toFixed(3)}.
+            {monitoring.late_days_mae != null && " Late payments differed by " + monitoring.late_days_mae.toFixed(1) + " days on average."}</p>}
+        {monitoring.excluded > 0 && <p className="ws-help">{monitoring.excluded} tracked records excluded after changes, removal or same-day settlement.</p>}
+      </>}
+      <details><summary>How were the estimates tested?</summary>
+        <p className="ws-help">Training used {evaluation.train_count} receipts, calibration used {evaluation.calibration_count} and method selection used {evaluation.validation_count}.
+          {" "}{evaluation.excluded_count} were left out at date boundaries. The final test used invoices issued from {formatDate(evaluation.cutoff)}.</p>
+        <div className="ins-row"><span>Selected probability error</span><strong>{evaluation.selected_brier.toFixed(3)}</strong></div>
+        <div className="ins-row"><span>Logistic model / customer baseline</span><strong>{evaluation.brier.toFixed(3)} / {evaluation.baseline_brier.toFixed(3)}</strong></div>
+        <p className="ws-help">The Brier score measures probability error. Lower is better. Delay length uses {evaluation.days_method === "ridge" ? "ridge regression" : "the average historical delay"} and was tested on {evaluation.late_count} late receipts.</p>
         {risk.limitations && <p className="ws-help">{risk.limitations}</p>}
       </details>
     </section>

@@ -410,3 +410,27 @@ Use fictional data in a disposable local workspace. Verify Alembic reports
    balance stays unchanged. An ₹8,000 expense should show why it cannot match.
 5. If older identical bills exist, verify one row with an ID selector. Check
    the selected ID before editing. Each saved ID retains its own history.
+
+## Iteration 5
+
+1. On the migrated local database use the full fictional QA workspace. For
+   a new one, run `python scripts/seed_test_workspace.py` from the repository
+   root while the API runs on port 8000. Keep the generated login private.
+2. Under **Insights → Payment risk**, run the analysis. The original fixture
+   has 72 dated receipts and four pending payments. A minimal fixture should
+   instead explain that more dated receipts are needed.
+3. Change the horizon from 7 to 30 to 60 days. Inspect a date and compare
+   scheduled cash with the median and shaded interval. With all dates,
+   eventual collection removes uncertainty about the final balance.
+4. Open **Prediction quality** and expand the test details. Repeat the run.
+   Check that the model ID and tracked count stay the same. Switch tabs
+   and return. The horizon should remain selected.
+5. Add a planned bill due today. Verify the simulated cash changes, the
+   saved model ID stays the same and the current bank balance is unchanged.
+6. Receive one dated invoice in full. The history change should create a
+   new version. Monitoring counts a result only when the receipt date is
+   later than the first prediction date. Same-day results are excluded.
+   Reversing the receipt returns it to pending and removes the outcome
+   from evaluation. The original model can be reused.
+7. Compare a second workspace with little history and the fictional demo.
+   Neither should use the first workspace's private results.

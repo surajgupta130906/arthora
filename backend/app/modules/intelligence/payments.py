@@ -1,13 +1,12 @@
 """As-of payment features and an explicitly trained delay model."""
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from math import exp
 
 import numpy as np
-import pandas as pd
 from sklearn.linear_model import LogisticRegression, Ridge
-from sklearn.metrics import brier_score_loss, mean_absolute_error
-from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 
@@ -30,95 +29,186 @@ class Invoice:
 FEATURES = ["log_amount", "terms", "history_strength", "late_rate", "mean_delay"]
 
 
-def features(invoice: Invoice, history: list[Invoice], as_of: date) -> dict:
-    """Use only payments known by the prediction date, within this workspace."""
-    if as_of < invoice.issued:
-        raise ValueError("Prediction predates invoice")
-    known = [
-        item for item in history
-        if item.id != invoice.id and item.customer == invoice.customer
-        and item.paid is not None and item.paid <= as_of
-    ]
-    delays = [max(0, (item.paid - item.due).days) for item in known]
+VERSION = "delay-v2"
+
+
+def customer_key(name):
+    return " ".join(name.casefold().split())
+
+
+def _features(invoice, stats):
+    count, late, days = stats
     return {
         "log_amount": float(np.log1p(float(invoice.amount))),
         "terms": (invoice.due - invoice.issued).days,
-        "history_count": len(delays),
-        "history_strength": min(10, len(delays)),
-        "late_rate": sum(d > 0 for d in delays) / len(delays) if delays else 0.0,
-        "mean_delay": float(np.mean(delays)) if delays else 0.0,
+        "history_count": count, "history_strength": min(10, count),
+        "late_rate": late / count if count else 0.0,
+        "mean_delay": days / count if count else 0.0,
     }
+
+
+def features(invoice: Invoice, history: list[Invoice], as_of: date) -> dict:
+    """Never use another outcome from the day being predicted (no timestamps)."""
+    if as_of < invoice.issued:
+        raise ValueError("Prediction predates invoice")
+    key = customer_key(invoice.customer)
+    delays = [max(0, (i.paid - i.due).days) for i in history
+              if i.id != invoice.id and customer_key(i.customer) == key and i.paid and i.paid < as_of]
+    return _features(invoice, (len(delays), sum(d > 0 for d in delays), sum(delays)))
+
+
+def _history_rows(items):
+    """Walk issue and receipt timelines once. Tied issue dates share a history."""
+    outcomes = sorted((i for i in items if i.paid), key=lambda i: i.paid)
+    totals = defaultdict(lambda: [0, 0, 0])
+    cursor = 0
+    rows = {}
+    for invoice in items:
+        while cursor < len(outcomes) and outcomes[cursor].paid < invoice.issued:
+            i = outcomes[cursor]
+            delay = max(0, (i.paid - i.due).days)
+            stats = totals[customer_key(i.customer)]
+            stats[0] += 1
+            stats[1] += int(delay > 0)
+            stats[2] += delay
+            cursor += 1
+        rows[invoice.id] = _features(invoice, totals[customer_key(invoice.customer)])
+    return rows
+
+
+def _sigmoid(x):
+    return 1 / (1 + exp(-max(-40, min(40, x))))
+
+
+def _brier(labels, probabilities):
+    return float(np.mean(np.square(np.asarray(labels, dtype=float) - probabilities)))
 
 
 @dataclass
 class DelayModel:
-    classifier: object
-    regressor: object | None
-    fallback_late_days: float
-    trained_through: date
+    """Portable numeric parameters. Loading a workspace model never executes pickled code."""
+    means: list
+    scales: list
+    weights: list
+    intercept: float
+    day_weights: list
+    day_intercept: float
     base_rate: float
-    use_customer_baseline: bool = False
-    version: str = "delay-v1"
+    fallback_late_days: float
+    calibration: list
+    method: str = VERSION
+    days_method: str = "ridge"
+
+    def scores(self, row):
+        z = (np.array([row[f] for f in FEATURES]) - self.means) / self.scales
+        logit = float(z @ self.weights + self.intercept)
+        slope, bias = self.calibration
+        probability = _sigmoid(logit * slope + bias)
+        baseline = row["late_rate"] if row["history_count"] else self.base_rate
+        days = float(z @ self.day_weights + self.day_intercept)
+        return logit, probability, baseline, min(90., max(1., days))
 
     def predict(self, invoice: Invoice, history: list[Invoice], as_of: date) -> dict:
-        feature_values = features(invoice, history, as_of)
-        row = pd.DataFrame([feature_values], columns=FEATURES)
-        probability = (feature_values["late_rate"] if feature_values["history_count"]
-                       else self.base_rate) if self.use_customer_baseline else float(
-                           self.classifier.predict_proba(row)[0, 1])
-        days = float(self.regressor.predict(row)[0]) if self.regressor else self.fallback_late_days
+        # Use the same feature timestamp as the historical replay.
+        if as_of < invoice.issued:
+            raise ValueError("Prediction predates invoice")
+        return self._prediction(invoice, features(invoice, history, invoice.issued))
+
+    def predict_pending(self, pending, history):
+        rows = _history_rows(sorted(history + pending, key=lambda i: (i.issued, i.id)))
+        return [self._prediction(i, rows[i.id]) for i in pending]
+
+    def _prediction(self, invoice, row):
+        _, prob, baseline, days = self.scores(row)
         return {
             "payment_id": invoice.id,
-            "late_probability": probability,
-            "estimated_days_if_late": max(1.0, min(90.0, days)),
-            "history_count": int(feature_values["history_count"]),
-            "model_version": "customer-baseline-v1" if self.use_customer_baseline else self.version,
+            "late_probability": baseline if self.method == "customer-baseline-v1" else prob,
+            "baseline_probability": baseline,
+            "estimated_days_if_late": days if self.days_method == "ridge" else self.fallback_late_days,
+            "history_count": row["history_count"], "prior_late_rate": row["late_rate"],
+            "model_version": self.method,
         }
 
 
 def train_delay_model(invoices: list[Invoice], cutoff: date) -> tuple[DelayModel, dict]:
-    """Hold out invoices issued on/after cutoff. Training labels must be known before cutoff."""
+    """Freeze all choices before evaluating issue dates on or after cutoff."""
     if len({i.id for i in invoices}) != len(invoices):
         raise ValueError("Invoice IDs must be unique")
-    train = [i for i in invoices if i.issued < cutoff and i.paid is not None and i.paid < cutoff]
-    test = [i for i in invoices if i.issued >= cutoff and i.paid is not None]
-    if len(train) < 20 or not test:
-        raise ValueError("Need at least 20 historical payments and a later holdout")
-    def matrix(items):
-        return pd.DataFrame([features(i, invoices, i.issued) for i in items], columns=FEATURES)
-    def delays(items):
-        return np.array([max(0, (i.paid - i.due).days) for i in items])
-    x, y = matrix(train), delays(train)
-    labels = (y > 0).astype(int)
-    if len(np.unique(labels)) < 2:
-        raise ValueError("Training requires both late and on-time payments")
-    classifier = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000, random_state=42))
-    classifier.fit(x, labels)
-    regressor = None
-    if sum(labels) >= 5:
-        regressor = make_pipeline(StandardScaler(), Ridge(alpha=10))
-        regressor.fit(x.loc[labels == 1], y[labels == 1])
-    model = DelayModel(classifier, regressor, float(y[labels == 1].mean()), cutoff, float(labels.mean()))
-    xt, yt = matrix(test), delays(test)
-    probabilities = classifier.predict_proba(xt)[:, 1]
-    baseline = np.array([
-        (features(i, invoices, i.issued)["late_rate"]
-         if features(i, invoices, i.issued)["history_count"] else float(labels.mean()))
-        for i in test
-    ])
-    predicted_days = np.maximum(1, regressor.predict(xt)) if regressor else np.full(len(test), model.fallback_late_days)
-    late = yt > 0
-    model_brier = float(brier_score_loss(late, probabilities))
-    baseline_brier = float(brier_score_loss(late, baseline))
-    model.use_customer_baseline = baseline_brier <= model_brier
+    paid = sorted((i for i in invoices if i.paid), key=lambda i: (i.issued, i.id))
+    earlier = [i for i in paid if i.issued < cutoff]
+    test = [i for i in paid if i.issued >= cutoff]
+    if len(paid) < 30 or not earlier or len(test) < 3:
+        raise ValueError("Need 30 dated receipts with at least three in a later test period.")
+    split = earlier[len(earlier) * 3 // 4].issued
+    train = [i for i in earlier if i.issued < split and i.paid < split]
+    validation = [i for i in earlier if i.issued >= split and i.paid < cutoff]
+    if len(train) < 12 or len(validation) < 3:
+        raise ValueError("Need more settled invoices across distinct dates before each evaluation period.")
+    rows = _history_rows(paid)
+    x = np.array([[rows[i.id][f] for f in FEATURES] for i in train])
+    y = np.array([max(0, (i.paid - i.due).days) for i in train])
+    late = y > 0
+    if late.all() or not late.any():
+        raise ValueError("Training requires both late and on-time payments in the earliest period.")
+    scaler = StandardScaler()
+    z = scaler.fit_transform(x)
+    classifier = LogisticRegression(max_iter=1000, random_state=42).fit(z, late)
+    fallback = min(90., float(y[late].mean()))
+    reg = Ridge(alpha=10).fit(z[late], y[late]) if late.sum() >= 5 else None
+    model = DelayModel(scaler.mean_.tolist(), scaler.scale_.tolist(), classifier.coef_[0].tolist(),
+                       float(classifier.intercept_[0]), reg.coef_.tolist() if reg else [0.] * len(FEATURES),
+                       float(reg.intercept_) if reg else fallback, float(late.mean()), fallback, [1., 0.])
+
+    def evaluate(items):
+        scores = np.array([model.scores(rows[i.id]) for i in items])
+        days = np.array([max(0, (i.paid - i.due).days) for i in items])
+        mask = days > 0
+        def mae(predictions):
+            return float(np.mean(np.abs(days[mask] - predictions[mask]))) if mask.any() else None
+        return {
+            "brier": _brier(mask, scores[:, 1]),
+            "baseline_brier": _brier(mask, scores[:, 2]),
+            "ridge_mae": mae(scores[:, 3]),
+            "baseline_mae": mae(np.full(len(items), fallback)),
+            "late_count": int(mask.sum()),
+        }
+
+    # Fit a sigmoid on the early validation block only when both classes are present.
+    # Compare calibration, baseline and regressors on the later validation block.
+    calibration = validation[:len(validation)//2]
+    comparison = [i for i in validation if i.issued > calibration[-1].issued]
+    calibration = [i for i in calibration if comparison and i.paid < comparison[0].issued]
+    labels = [i.paid > i.due for i in calibration]
+    calibrated = False
+    if len(labels) >= 12 and len(set(labels)) == 2 and len(comparison) >= 6:
+        logits = [[model.scores(rows[i.id])[0]] for i in calibration]
+        platt = LogisticRegression(random_state=42).fit(logits, labels)
+        raw = evaluate(comparison)
+        model.calibration = [float(platt.coef_[0, 0]), float(platt.intercept_[0])]
+        if model.calibration[0] > 0 and evaluate(comparison)["brier"] < raw["brier"]:
+            calibrated = True
+        else:
+            model.calibration = [1., 0.]
+    else:
+        comparison = validation
+        calibration = []
+    val = evaluate(comparison)
+    limited = len(comparison) < 10 or val["late_count"] in (0, len(comparison))
+    if limited or val["baseline_brier"] <= val["brier"]:
+        model.method = "customer-baseline-v1"
+    if not reg or val["late_count"] < 3 or val["baseline_mae"] <= val["ridge_mae"]:
+        model.days_method = "mean"
+    final = evaluate(test)
+    baseline = model.method == "customer-baseline-v1"
     return model, {
-        "train_count": len(train),
-        "test_count": len(test),
-        "brier": model_brier,
-        "baseline_brier": baseline_brier,
-        "selected_model": "customer-baseline-v1" if model.use_customer_baseline else model.version,
-        "late_days_mae": float(mean_absolute_error(yt[late], predicted_days[late])) if late.any() else None,
-        "cutoff": cutoff.isoformat(),
+        **final, "limited_validation": limited, "version": VERSION, "train_count": len(train), "test_count": len(test),
+        "validation_count": len(comparison), "calibration_count": len(calibration),
+        "excluded_count": len(paid) - len(train) - len(comparison) - len(calibration) - len(test),
+        "validation_start": split.isoformat(), "cutoff": cutoff.isoformat(), "validation": val,
+        "calibrated": calibrated and not baseline, "selected_model": model.method,
+        "selected_brier": final["baseline_brier" if baseline else "brier"],
+        "days_method": model.days_method,
+        "late_days_mae": final["ridge_mae" if model.days_method == "ridge" else "baseline_mae"],
     }
 
 

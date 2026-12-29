@@ -64,4 +64,4 @@ def test_demo_intelligence_uses_explicit_fictional_data():
     assert "synthetic" in result["data_source"]
     assert result["payments"][0]["payment_id"] == 1
     assert 0 <= result["liquidity"]["shortfall_probability"] <= 1
-    assert result["evaluation"]["selected_model"] in {"delay-v1", "customer-baseline-v1"}
+    assert result["evaluation"]["selected_model"] in {"delay-v2", "customer-baseline-v1"}

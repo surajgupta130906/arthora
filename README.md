@@ -6,12 +6,28 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Iteration 5 · Payment and cash risk
+
+Use branch `feature/iteration-5`. Stop the API and [back up and migrate your local
+database](docs/ITERATION_5.md#local-update-on-windows) to `c518af09e326`.
+Start both servers. Open **Insights → Payment risk → Run analysis**.
+
+- Explore scheduled and simulated cash for 7, 30 or 60 days. Select a date
+  on the chart to compare its typical balance and range with the schedule.
+- Check customer delay probabilities, estimated days late, data coverage
+  and the separate historical test in **Prediction quality**.
+- Writable workspaces save numeric model parameters and first predictions.
+  Repeating a run reuses the same model until settled history changes.
+  Viewers have read-only estimates. Demo history is fictional.
+- See [training, monitoring and the optional daily worker](docs/ITERATION_5.md)
+  and the [local walkthrough](docs/TEST_DATA.md#iteration-5).
+
 ## Iteration 4.5 · Planning and corrections
 
 On `feature/iteration-4-5` stop the API, back up the local database and
 verify the migration target is `arthora_dev` on `127.0.0.1`. Use the
 [Windows migration steps](docs/PROJECT_STATE.md#iteration-3-checkpoint)
-from the backend virtual environment. The current head is `b5a15e04d701`.
+from the backend virtual environment. The 4.5 head was `b5a15e04d701`.
 The migration adds schedule and activity tables, series identifiers and a
 transaction reversal flag. Existing postings, users and amounts are preserved.
 

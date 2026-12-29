@@ -5,6 +5,14 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 5 checkpoint
+
+Branch `feature/iteration-5` follows the monthly overrun fix `c7e6e3c`.
+Migration `c518af09e326` adds private model and prediction tables. The
+[Iteration 5 guide](ITERATION_5.md) covers the Windows upgrade, dated
+evaluation, model reuse, scheduled scoring, monitoring and assumptions.
+Earlier checkpoints describe the behavior on their original branches.
+
 ## Monthly budget overruns
 
 Branch `fix/monthly-budget-overruns` follows `2433500` on schema
@@ -220,14 +228,15 @@ MySQL migration SQL generation was checked offline. Iteration 4.5 also passed th
 Hosted TiDB migrations, production authentication and deployed behavior remain unverified.
 The frontend build currently reports a large bundle warning.
 
-Synthetic holdout evaluation: classifier Brier 0.179, customer baseline 0.175.
-The baseline was selected for this run. This is development evidence and does
-not establish real-world predictive performance. The holdout also informs
-model selection, so an independent final test set is still needed.
+The fixed fictional CLI dataset produced a final probability error of 0.1832
+for the selected classifier and 0.1747 for the simpler estimate. Lower is
+better. The classifier won on validation and lost on the separate final
+period. Its delay regressor averaged 4.91 days of absolute error on 47 late
+receipts. These results do not validate performance for real businesses.
 
 ## Remaining work
-1. Add durable model training/version registry, calibration, independent testing,
-   scheduled inference, monitoring and representative data validation.
+1. Validate with permissioned, representative histories, including overdue
+   and unpaid invoices, and operate the worker in the deployment environment.
 2. Complete accounting connectors with secure credential handling.
 3. Harden authentication, rate limiting, session cleanup and production security.
 4. Run deployment and hosted integration tests; document

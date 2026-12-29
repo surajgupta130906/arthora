@@ -28,12 +28,16 @@ def demo_intelligence(today: date, opening: Decimal, events: list[FinancialEvent
         issued = min(today, payment.due_date - timedelta(days=30))
         invoice = Invoice(payment.id, payment.source_name, issued,
                           payment.due_date, payment.amount)
-        predictions.append(model.predict(invoice, history, today))
+        score = model.predict(invoice, history, today)
+        if invoice.due < today:
+            score["late_probability"] = 1.0
+        predictions.append(score)
     risks = {p["payment_id"]: (p["late_probability"], p["estimated_days_if_late"])
              for p in predictions}
     return {
         "data_source": "fictional synthetic payment history",
         "evaluation": metrics,
         "payments": predictions,
-        "liquidity": simulate_liquidity(opening, events, risks, simulations=500),
+        "liquidity": simulate_liquidity(opening, events, risks, simulations=500, as_of=today,
+            due_dates={p.id: p.due_date for p in payments}),
     }

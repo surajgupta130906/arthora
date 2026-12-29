@@ -146,7 +146,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
         {renderSection("Overview", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
         {renderSection("Forecast", <Summary token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} forecast />)}
         {renderSection("Decision Lab", <Decision writable={org?.role !== "viewer"} token={token} orgId={orgId} revision={revision} onNavigate={navigate} dark={dark} />)}
-        {renderSection("Insights", <Insights dark={dark} onNavigate={navigate} token={token} orgId={orgId} revision={revision} />)}
+        {renderSection("Insights", <Insights writable={org?.role !== "viewer"} dark={dark} onNavigate={navigate} token={token} orgId={orgId} revision={revision} />)}
         {renderSection("Profile", <section className="panel ws-card ws-form">
           <h2>Account details</h2><p>{identity.full_name}</p><p>{identity.email}</p>
           <label>Business workspace<select value={orgId} onChange={e => { resetSections(); setOrgId(Number(e.target.value)); }}>
