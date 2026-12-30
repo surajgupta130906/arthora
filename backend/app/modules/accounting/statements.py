@@ -30,6 +30,7 @@ class Statement(BaseModel):
 
 
 class Confirmation(Statement):
+    closing: str | None = Field(default=None, pattern=r"^-?[0-9]{1,15}(\.[0-9]{1,4})?$")
     preview: str = Field(min_length=64, max_length=64)
     decisions: dict[int, int] = Field(default_factory=dict, max_length=1000)
 
@@ -84,9 +85,13 @@ def read_statement(payload, account):
         mapping = payload.mapping or {k: next((h for h in headers if re.sub("[^a-z0-9]", "", h.lower())
                                                 in ALIASES[k]), "") for k in fields}
         used = [h for h in mapping.values() if h]
-        if set(mapping) - set(fields) or set(used) - set(headers) or len(used) != len(set(used)):
+        if set(mapping) - set(fields) or len(used) != len(set(used)):
             raise HTTPException(422, "Choose a different source column for each field.")
         response = {"columns": headers, "mapping": mapping, "rows": [], "errors": []}
+        if set(used) - set(headers):
+            response["mapping"] = {k: mapping.get(k) if mapping.get(k) in headers else "" for k in fields}
+            response["errors"].append("Column names changed. Check the missing fields and preview again.")
+            return response
         if any(not mapping.get(k) for k in fields[:-2]):
             response["errors"].append("Choose columns for the required fields, then preview again.")
             return response
@@ -131,7 +136,12 @@ def read_statement(payload, account):
     return response
 
 
-def reconcile(db, member, payload: Statement):
+def entry(tx):
+    amount = tx.amount if tx.transaction_type == "inflow" else -tx.amount
+    return dict(id=tx.id, date=str(tx.transaction_date), amount=format(amount, ".4f"), account_id=tx.account_id)
+
+
+def reconcile(db, member, payload: Statement, *, source="csv"):
     write = isinstance(payload, Confirmation)
     org = member.organization_id
     if not inspect(db.connection()).has_table("statement_links"):
@@ -152,6 +162,7 @@ def reconcile(db, member, payload: Statement):
     # A ledger entry may have moved accounts since reconciliation.
     linked = {link.transaction_id for link in links}
     existing = {}
+    transactions = {}
     candidates = defaultdict(list)
     rows = result["rows"]
     dates = {datetime.fromisoformat(r["date"]).date() for r in rows}
@@ -160,8 +171,9 @@ def reconcile(db, member, payload: Statement):
         value = t.amount if t.transaction_type == "inflow" else -t.amount
         match = str(t.transaction_date), value
         existing[t.id] = match
-        if t.id not in linked:
-            candidates[match].append(dict(id=t.id, category=t.category, description=t.description or ""))
+        transactions[t.id] = t
+        candidates[match].append(dict(id=t.id, linked=t.id in linked, category=t.category,
+                                      description=t.description or ""))
     balance = locked_balance(db, account, business_today()) if write else account.opening_balance + sum(
         (t.amount if t.transaction_type == "inflow" else -t.amount for t in db.scalars(
             active_transactions(org, include_adjustments=True).where(Transaction.account_id == account.id,
@@ -181,7 +193,7 @@ def reconcile(db, member, payload: Statement):
             row.update(status="review", group=group)
         else:
             row.update(status="new")
-    result["preview"] = digest(json.dumps([org, account.id, payload.layout, result], sort_keys=True))
+    result["preview"] = digest(json.dumps([org, account.id, source, payload.layout, result], sort_keys=True))
     if not write:
         return result
     if result["errors"] or payload.preview != result["preview"]:
@@ -194,7 +206,10 @@ def reconcile(db, member, payload: Statement):
             continue
         decision = payload.decisions.get(row["line"], 0)
         if decision:
-            if decision in used or decision not in {t["id"] for t in result["matches"][row["group"]]}:
+            options = result["matches"][row["group"]]
+            if decision == -1 and any(t["linked"] for t in options):
+                continue
+            if decision in used or decision not in {t["id"] for t in options if not t["linked"]}:
                 raise HTTPException(409, "Select each matching ledger entry only once.")
             used.add(decision)
             matched.append(decision)
@@ -208,6 +223,10 @@ def reconcile(db, member, payload: Statement):
             pending.append((row, tx))
     if not pending:
         raise HTTPException(409, "All references were already reconciled.")
+    change = sum((t.amount if t.transaction_type == "inflow" else -t.amount for t in created), Decimal(0))
+    after = balance + change
+    if payload.closing is not None and Decimal(payload.closing) != after:
+        raise HTTPException(409, "Projected cash differs from the statement balance. Check the entries.")
     try:
         db.add_all(created)
         db.flush()
@@ -216,6 +235,9 @@ def reconcile(db, member, payload: Statement):
                 reference_key=digest(row["reference"].casefold()),
                 transaction_id=target if isinstance(target, int) else target.id))
         log(db, member, "Reconciled statement", {"account_id": account.id, "layout": payload.layout,
+            "account": account.name, "source": source, "change": str(change), "after": str(after),
+            "checked": payload.closing is not None,
+            "entries": [entry(transactions[t] if isinstance(t, int) else t) for _, t in pending],
             "transaction_ids": [t.id for t in created], "matched_ids": matched, "skipped": len(rows)-len(pending)})
         db.commit()
     except IntegrityError as exc:

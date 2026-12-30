@@ -6,6 +6,7 @@ import { formatDate } from "../lib/format";
 import { initialQuery, type Query } from "../lib/recordQuery";
 import type { WorkspacePage } from "./workspaceNavigation";
 import { PillGroup, Skeleton } from "./MotionControls";
+import ImportHistory from "./ImportHistory";
 import StatementImport from "./StatementImport";
 import "./Reports.css";
 
@@ -50,14 +51,15 @@ export default function Reports({token="",orgId,revision,writable,go,refresh,nam
     revision,valid && tab==="Cash report"?retry:0);
   const dues=useReport<{as_of:string;items:OpenItem[]}>(token,base+"/reports/outstanding",revision,tab==="Outstanding"?retry:0);
   const refreshReport=()=>attempt(n=>n+1);
-  const tabs=["Cash report","Outstanding",...(writable?["Import statement"]:[])];
+  const tabs=["Cash report","Outstanding",...(writable?["Import statement"]:[]),...(orgId?["Import history"]:[])];
+  const printable=tab==="Cash report" || tab==="Outstanding";
   return <div className="reports">
     <div className="ins-tools report-actions">
       <PillGroup label="Report type">{tabs.map(t=><button key={t} aria-pressed={tab===t} onClick={()=>select(t)}>{t}</button>)}</PillGroup>
-      {tab!=="Import statement" && <button className="ws-secondary" disabled={tab==="Cash report"? !valid||!cash?.data: !dues?.data}
+      {printable && <button className="ws-secondary" disabled={tab==="Cash report"? !valid||!cash?.data: !dues?.data}
         onClick={()=>window.print()}><Printer size={16}/>Print / Save PDF</button>}
     </div>
-    {tab!=="Import statement" && <h2 className="print-name">{name} · {tab} · INR</h2>}
+    {printable && <h2 className="print-name">{name} · {tab} · INR</h2>}
     {tab==="Cash report" && <>
       <section className="panel ws-form report-actions">
         <label>From<input type="date" max={today()} value={start} onChange={e=>setStart(e.target.value)}/></label>
@@ -76,6 +78,7 @@ export default function Reports({token="",orgId,revision,writable,go,refresh,nam
     {tab==="Outstanding" && (!dues ? <Skeleton kind="records" label="Checking outstanding amounts…"/>
       : !dues.data ? <LoadError retry={refreshReport}/> : <Outstanding {...dues.data} name={name} go={go}
         kind={kind} setKind={setKind} bucket={bucket} setBucket={setBucket}/>)}
+    {orgId && <ImportHistory token={token} orgId={orgId} active={tab==="Import history"} revision={revision} go={go}/>}
     {writable && orgId && refresh && <div hidden={tab!=="Import statement"}>
       <StatementImport token={token} orgId={orgId} active={tab==="Import statement"} revision={revision} refresh={refresh} go={go}/>
     </div>}

@@ -42,6 +42,7 @@ export function reviewTotals(rows: StatementRow[], decisions:Record<number,numbe
     if(row.status==="review"){
       const choice=decisions[row.line];
       if(choice==null){undecided++;continue;}
+      if(choice===-1){skipped++;continue;}
       if(choice>0){matched++;selected.add(choice);continue;}
     }
     additions++;

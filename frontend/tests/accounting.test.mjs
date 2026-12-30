@@ -19,3 +19,9 @@ test("spreadsheet text is quoted and formula prefixes neutralised while negative
   assert.equal(csvText([['=1+1',' A, "B"','  @name',"-200.0000",'-2+1']]),
     '\uFEFF"\'=1+1"," A, ""B""","\'  @name","-200.0000","\'-2+1"\r\n');
 });
+
+test("skipping an already linked movement under another reference leaves cash unchanged",()=>{
+  const rows=[{status:"review",line:2,amount:"-80"},{status:"new",line:3,amount:"500.01"}];
+  assert.deepEqual(reviewTotals(rows,{2:-1},"100"),{additions:1,matched:0,skipped:1,undecided:0,
+    duplicate:false,net:"500.0100",after:"600.0100"});
+});

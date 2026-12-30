@@ -6,9 +6,18 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Iteration 6.1 · Repeat imports and reconciliation history
+
+Use [the Windows update guide](docs/ITERATION_6_1.md) for branch
+`feature/iteration-6-1`. The schema stays at `d604f8ab72c1`.
+Under **Reports & imports**, save account-specific column mappings, check
+possible duplicates across sources and inspect confirmed imports. A
+read-only Zoho Books India connection is optional and requires server setup.
+[Try the fictional data](docs/TEST_DATA.md#iteration-61).
+
 ## Iteration 6 · Reports and statement reconciliation
 
-Use branch `feature/iteration-6`. Back up the local database and apply
+The original branch is `feature/iteration-6`. Back up the local database and apply
 [the Windows update](docs/ITERATION_6.md#local-update-on-windows) before importing.
 The new revision is `d604f8ab72c1`. No new packages are required from 5.6.
 
@@ -17,7 +26,7 @@ The new revision is `d604f8ab72c1`. No new packages are required from 5.6.
 - In a writable workspace, preview a signed or debit/credit statement.
   Map the columns, check possible matches and compare the projected closing
   balance before saving. [Test with fictional records](docs/TEST_DATA.md#iteration-6).
-- Accounting connections currently use files. Automatic provider sync remains open.
+- Iteration 6.0 used file imports. Automatic provider sync remains open.
 
 ## Iteration 5.6 · Workspace navigation and feedback
 

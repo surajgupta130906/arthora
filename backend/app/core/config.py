@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     APP_VERSION: str = "0.1.0"
     APP_ENV: str = "development"
 
+    # Optional, operator-managed India connection. Never accepted from browser requests.
+    ZOHO_WORKSPACE_ID: int | None = None
+    ZOHO_ACCOUNT_ID: int | None = None
+    ZOHO_ORGANIZATION_ID: str = ""
+    ZOHO_BANK_ID: str = ""
+    ZOHO_ACCESS_TOKEN: SecretStr | None = None
+
     DB_HOST: str = "localhost"
     DB_PORT: int = 3306
     DB_NAME: str

@@ -8,10 +8,13 @@ import { formatDate } from "../lib/format";
 import { ProgressButton, Skeleton } from "./MotionControls";
 import type { WorkspacePage } from "./workspaceNavigation";
 
+const businessDate=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Kolkata"});
+
 type Preview = {
   columns:string[]; mapping:Record<string,string>; errors:string[]; rows:StatementRow[];
-  balance:string; preview:string; matches:Record<string,{id:number;category:string;description:string}[]>;
+  balance:string; preview:string; matches:Record<string,{id:number;category:string;description:string;linked:boolean}[]>;
 };
+type Profile = {id:number;name:string;account_id:number;layout:string;mapping:Record<string,string>};
 type Account = {id:number;name:string;is_active:boolean;opening_date:string};
 const labels:Record<string,string>={date:"Date",reference:"Unique reference",amount:"Signed amount",
   credit:"Credit / money in",debit:"Debit / money out",description:"Description (optional)",category:"Category (optional)"};
@@ -22,6 +25,16 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const base="/workspaces/"+orgId;
   const [retry,attempt]=useState(1);
   const accounts=useReport<Account[]>(token,base+"/accounts",revision,active?retry:0,false,true);
+  const [version,reload]=useState(1);
+  const profiles=useReport<Profile[]>(token,base+"/statements/mappings",revision,active?version:0,false,true);
+  const connection=useReport<{account_id:number|null}>(token,base+"/statements/zoho",revision,active?retry:0,false,true);
+  const [profileId,choose]=useState("");
+  const [profileName,rename]=useState("");
+  const [mappingNotice,inform]=useState("");
+  const [zoho,setZoho]=useState(false);
+  const today=businessDate();
+  const [start,setStart]=useState(today);
+  const [end,setEnd]=useState(today);
   const [account,select]=useState("");
   const [layout,setLayout]=useState("signed");
   const [file,setFile]=useState<File>();
@@ -37,27 +50,61 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const [modified,modify]=useState(false);
   const candidates=accounts?.data?.filter(a=>a.is_active) ?? [];
   const selected=candidates.find(a=>a.id===Number(account));
+  const choices=profiles?.data?.filter(p=>p.account_id===Number(account)) ?? [];
+  const profile=choices.find(p=>p.id===Number(profileId));
+  const connected=connection?.data?.account_id;
+  const ready=selected && (zoho?connected===selected.id && start && end && start<=end && end<=today:file);
   function reset(){
-    setError(""); setResult(undefined); setNotice(""); setMapping({}); decide({}); modify(false);
+    inform(""); setError(""); setResult(undefined); setNotice(""); setMapping({}); decide({}); modify(false);
   }
   function discard(){
-    reset(); setFile(undefined); setClosing("");
+    reset(); setFile(undefined); setClosing(""); rename("");
     if(input.current) input.current.value="";
   }
+  function apply(id:string){
+    reset(); choose(id);
+    const saved=choices.find(p=>p.id===Number(id));
+    if(saved) setLayout(saved.layout);
+  }
+  async function manage(remove:boolean){
+    if(busy || !selected || (remove && !window.confirm("Remove this saved mapping for everyone in the workspace? Existing imports will stay intact."))) return;
+    setBusy("profile"); inform(""); setError("");
+    const api=workspaceClient(token), path=base+"/statements/mappings";
+    try {
+      if(remove) {
+        await api.delete(path+"/"+profileId);
+        apply("");
+      } else {
+        await api.post(path,{account_id:selected.id,name:profileName.trim(),layout,mapping});
+        rename("");
+      }
+      inform(remove?"Mapping removed.":"Mapping saved for this account.");
+      reload(n=>n+1);
+    } catch(err) {
+      const detail=axios.isAxiosError(err) && err.response?.data?.detail;
+      inform(typeof detail==="string" ? detail : "Couldn’t update the mapping. Try again.");
+    } finally {setBusy("");}
+  }
   async function submit(commit:boolean){
-    if(busy || !file || !selected) return;
+    if(busy || !selected || !ready) return;
     setBusy(commit?"confirm":"preview"); setError(""); setNotice("");
     try {
-      if(file.size>1000000) throw new Error("Select a UTF-8 CSV under 1 MB.");
-      const csv_text=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
-      const body={account_id:selected.id,csv_text,layout,mapping};
+      const path=base+"/statements"+(zoho?"/zoho":"");
+      let body;
+      if(zoho){
+        body={account_id:selected.id,start,end};
+      }else{
+        if(!file || file.size>1000000) throw new Error("Select a UTF-8 CSV under 1 MB.");
+        const csv_text=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
+        body={account_id:selected.id,csv_text,layout,mapping:result?mapping:profile?.mapping??{}};
+      }
       const api=workspaceClient(token);
       if(!commit){
-        const {data}=await api.post<Preview>(base+"/statements/preview",body);
+        const {data}=await api.post<Preview>(path+"/preview",body);
         setResult(data); setMapping(data.mapping); decide({}); setSnapshot(revision); modify(false);
       }else{
-        const {data}=await api.post<{created:number;matched:number;skipped:number}>(base+"/statements/confirm",
-          {...body,preview:result?.preview,decisions});
+        const {data}=await api.post<{created:number;matched:number;skipped:number}>(path+"/confirm",
+          {...body,preview:result?.preview,decisions,closing:closing||null});
         discard();
         setNotice("Statement reconciled · "+data.created+" added · "+data.matched+" linked · "+data.skipped+" already recorded.");
         refresh();
@@ -71,7 +118,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
     } finally { setBusy(""); }
   }
   function template(){
-    const date = new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Kolkata"});
+    const date = businessDate();
     download("example-"+layout,[
       ["Reference","Date",...(layout==="signed"?["Amount"]:["Debit","Credit"]),"Category","Description"],
       ["SAMPLE-01",date,...(layout==="signed"?[12500]:["",12500]),"Sales","Fictional receipt"],
@@ -86,31 +133,63 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
     {notice && <div className="ws-notice" role="status">{notice} <button className="ws-link" onClick={()=>go("transactions")}>View transactions →</button></div>}
     <section className="panel ws-card">
       <div className="ins-tools"><h2><FileSpreadsheet size={19}/> Connect a statement</h2>
-        <button className="ws-link" onClick={template}>Download example CSV</button></div>
-      <p className="ws-help">Use a bank or accounting export for one INR account. Each row needs a unique reference and a date in DD/MM/YYYY or YYYY-MM-DD. Up to 1,000 rows and 1 MB. Use the example only in a test workspace.</p>
-      {!accounts ? <Skeleton kind="search" label="Loading accounts…"/> : !accounts.data ?
+        {!zoho && <button className="ws-link" onClick={template}>Download example CSV</button>}</div>
+      <div className="ws-form">
+        <label>Import source<select value={zoho?"zoho":"csv"} disabled={!!busy||!connection}
+          onChange={e=>{const on=e.target.value==="zoho";discard();choose("");setZoho(on);select(on&&connected?String(connected):"");}}>
+          <option value="csv">CSV file</option><option value="zoho">Zoho Books India</option></select></label>
+      </div>
+      {zoho ? <p className="ws-help">{!connection?"Checking connection…":!connection.data?"Couldn’t check the Zoho connection.":!connected?
+        "No connection available. The workspace owner can enable read access in the server settings. You can still use a CSV file.":
+        "Owner access · Reads up to 31 days from the configured INR bank or cash account. Confirming checks Zoho again and posts only in Arthora."}</p> :
+      <p className="ws-help">Use a bank or accounting export for one INR account. Each row needs a unique reference and a date in DD/MM/YYYY or YYYY-MM-DD. Up to 1,000 rows and 1 MB. Use the example only in a test workspace.</p>}
+      {zoho && !connected ? <p className="ws-help"><a href="https://github.com/surajgupta130906/arthora/blob/feature/iteration-6-1/docs/ITERATION_6_1.md#zoho-books-india" target="_blank" rel="noreferrer" className="ws-link">Connection guide ↗</a> · Keep credentials on the server.</p> : !accounts ? <Skeleton kind="search" label="Loading accounts…"/> : !accounts.data ?
         <button className="ws-link" onClick={()=>attempt(n=>n+1)}>Reload accounts</button> :
         !candidates.length ? <button className="ws-link" onClick={()=>go("accounts")}>Create or activate an account first →</button> :
         <div className="ws-form">
-          <label>Destination account<select value={account} disabled={!!busy} onChange={e=>{select(e.target.value); reset();setClosing("");}}>
+          <label>Destination account<select value={account} disabled={!!busy||zoho} onChange={e=>{select(e.target.value);apply("");setClosing("");rename("");}}>
             <option value="">Select account</option>{candidates.map(a=><option key={a.id} value={a.id}>{a.name} · #{a.id}</option>)}</select></label>
-          <label>Amount format<select value={layout} disabled={!!busy} onChange={e=>{setLayout(e.target.value);reset();}}>
+          {zoho ? <>
+            <label>From date<input type="date" value={start} min={selected?.opening_date} max={end} disabled={!!busy}
+              onChange={e=>{reset();setStart(e.target.value);setClosing("");}}/></label>
+            <label>Through date<input type="date" value={end} min={start} max={today} disabled={!!busy}
+              onChange={e=>{reset();setEnd(e.target.value);setClosing("");}}/></label>
+            {!selected && <p role="alert">Activate the configured account first.</p>}
+          </> : <>
+          <label>Amount format<select value={layout} disabled={!!busy} onChange={e=>{setLayout(e.target.value);apply("");}}>
             <option value="signed">Signed (+ in / − out)</option><option value="split">Debit and credit columns</option></select></label>
           <label>CSV statement<input type="file" ref={input} accept=".csv,text/csv" disabled={!!busy}
             onChange={e=>{reset();setFile(e.target.files?.[0]);setClosing("");}}/></label>
+          </>}
         </div>}
-      {result && <div className="ws-form">
+      {!zoho && selected && choices.length>0 && <div className="ws-form mapping-tools">
+        <label>Saved mapping<select value={profileId} disabled={!!busy} onChange={e=>apply(e.target.value)}>
+          <option value="">Detect columns automatically</option>
+          {choices.map(c=><option key={c.id} value={c.id}>{c.name} · {c.layout==="split"?"Debit / credit":"Signed"}</option>)}
+        </select></label>
+        {profile && <button className="ws-link" disabled={!!busy} onClick={()=>manage(true)}>Remove mapping</button>}
+        {profile && <small>If headings have changed, choose automatic detection and map the new columns.</small>}
+      </div>}
+      {!zoho && profiles && !profiles.data && <button className="ws-link" onClick={()=>reload(n=>n+1)}>Reload saved mappings</button>}
+      {!zoho && result && <div className="ws-form">
         <p className="ws-help">Check each column. After a change, preview the file again. An empty category becomes Uncategorised.</p>
         {Object.keys(result.mapping).map(field=><label key={field}>{labels[field]}<select disabled={!!busy}
           value={mapping[field]} onChange={e=>{setMapping({...mapping,[field]:e.target.value});modify(true);setError("");}}>
           <option value="">Choose column</option>{result.columns.map(h=><option key={h}>{h}</option>)}</select></label>)}
       </div>}
-      <div className="ws-actions">
-        <ProgressButton busy={busy==="preview"} pending="Checking…" disabled={!selected || !file || !!busy} onClick={()=>submit(false)}>
-          {result?"Preview again":"Preview statement"}</ProgressButton>
+      {!zoho && review && <div className="ws-form mapping-tools">
+        <label>Save this mapping as<input value={profileName} maxLength={60} disabled={!!busy}
+          placeholder="e.g. Monthly bank export" onChange={e=>rename(e.target.value)}/></label>
+        <button className="ws-link" disabled={!profileName.trim()||!!busy} onClick={()=>manage(false)}>Save mapping</button>
+        <small>Shares the column names and format with this workspace. The file is not saved.</small>
+      </div>}
+      {mappingNotice && <p role="status">{mappingNotice}</p>}
+      {(!zoho || !!connected) && <div className="ws-actions">
+        <ProgressButton busy={busy==="preview"} pending="Checking…" disabled={!ready || !!busy} onClick={()=>submit(false)}>
+          {result?"Preview again":zoho?"Preview Zoho entries":"Preview statement"}</ProgressButton>
         {file && <button className="ws-link" disabled={!!busy} onClick={discard}>Clear file · {file.name}</button>}
-        <small className="ws-help">Preview sends the file to your Arthora server. It does not post transactions.</small>
-      </div>
+        <small className="ws-help">{zoho?"Preview reads Zoho without posting transactions.":"Preview sends the file to your Arthora server. It does not post transactions."}</small>
+      </div>}
       {error && <p role="alert" className="ws-alert">{error}</p>}
       {result && snapshot!==revision && <p role="status">Records changed. Preview again before confirming.</p>}
       {result && !modified && result.errors.length>0 && <div role="alert" className="ws-alert">
@@ -118,21 +197,22 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
         <div className="report-scroll">{result.errors.map((e,i)=><p key={i}>{e}</p>)}</div></div>}
     </section>
     {review && totals && <section className="panel ws-card">
-      <h2>Review {review.rows.length} rows · {selected?.name}</h2>
+      <h2>Review {review.rows.length} {review.rows.length===1?"row":"rows"} · {selected?.name}</h2>
       <p className="ws-help">Same date, direction and amount? Check the details before linking to an existing transaction. Linking never moves cash twice. Previously reconciled references are skipped.</p>
       <div className="report-scroll">{review.rows.map(row=><div className="report-row" key={row.line}>
-        <span><b>{row.reference}</b> · {row.category}<small>{formatDate(row.date)} · {row.description}</small></span>
+        <span><b>{row.reference}</b> · {row.category}<small>{formatDate(row.date)}{row.description && " · "+row.description}</small></span>
         <span><b>{money(row.amount)}</b><small>{row.status==="known" ? "Already recorded #"+row.transaction_id :
           row.status==="new" ? "New transaction" : "Possible match"}</small></span>
         {row.status==="review" && <div className="ws-form"><label>Reconcile {row.reference}
           <select value={decisions[row.line]??""} disabled={!!busy} onChange={e=>decide({...decisions,[row.line]:Number(e.target.value)})}>
             <option disabled value="">Review possible matches</option>
-            {review.matches[row.group!].map(tx=><option key={tx.id} value={tx.id}>Link #{tx.id} · {tx.category} · {tx.description}</option>)}
+            {review.matches[row.group!].map(tx=><option key={tx.id} value={tx.id} disabled={tx.linked}>{tx.linked?"Already linked":"Link"} #{tx.id} · {tx.category} · {tx.description}</option>)}
+            {review.matches[row.group!].some(tx=>tx.linked) && <option value="-1">Already linked under another reference · skip this time</option>}
             <option value="0">Separate transaction · add it</option></select></label></div>}
       </div>)}</div>
       <div aria-live="polite"><b>{totals.additions} new · {totals.matched} links · {totals.skipped} skipped</b>
         {totals.duplicate ? <p className="rp-amber">One ledger entry can only be linked once.</p> :
-          totals.undecided ? <p className="rp-amber">{totals.undecided} rows still need a decision.</p> :
+          totals.undecided ? <p className="rp-amber">{totals.undecided===1?"1 row still needs":totals.undecided+" rows still need"} a decision.</p> :
           <p className="statement-net">{money(review.balance)} <ArrowRight size={18}/> {money(totals.after)} <small>Change {money(totals.net)}</small></p>}</div>
       {!totals.undecided && !totals.duplicate && <>
         <div className="ws-form"><label>Statement balance today (optional, ₹)<input type="number" step=".0001"
@@ -140,7 +220,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
         {closing && <p role="status" className={diff||!validClosing?"rp-amber":"positive"}>{!validClosing?"Check the balance.":
           diff ? "Projected cash minus statement balance is "+money(decimal(diff))+". Check missing or duplicate entries.":"Projected balance matches the statement."}</p>}
       </>}
-      {totals.skipped===review.rows.length ? <p>All rows are already reconciled.</p> : <div className="ws-actions">
+      {totals.skipped===review.rows.length ? <p>{Object.values(decisions).includes(-1)?"Nothing to post. Skipped references may appear again.":"All rows are already reconciled."}</p> : <div className="ws-actions">
         <ProgressButton busy={busy==="confirm"} pending="Importing…" disabled={!!busy || !selected || !!totals.undecided ||
           totals.duplicate || !!(closing && (!validClosing || diff))} onClick={()=>submit(true)}>Confirm reconciliation</ProgressButton>
         <small className="ws-help">Saves new entries and links in one operation. No automatic balance corrections.</small>

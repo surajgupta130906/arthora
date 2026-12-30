@@ -5,6 +5,14 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 6.1 · Repeat imports and reconciliation history
+
+Branch `feature/iteration-6-1` follows 6.0. [Setup and limits](ITERATION_6_1.md).
+Named mappings and receipts use the existing workspace activity log.
+The optional owner-only Zoho Books India adapter reads one configured
+account on demand and rechecks the statement before confirmation.
+Tests use simulated Zoho responses. No hosted changes or new database revision.
+
 ## Iteration 6 · Reports and statement reconciliation
 
 Branch `feature/iteration-6` follows 5.6. [Update the local schema](ITERATION_6.md)
@@ -350,7 +358,7 @@ receipts. These results do not validate performance for real businesses.
 ## Remaining work
 1. Validate with permissioned, representative histories, including overdue
    and unpaid invoices, and operate the worker in the deployment environment.
-2. Choose a live accounting provider and test sync, credential storage, retries and rate limits in its sandbox.
+2. Validate Zoho with a test organisation. Assess token renewal, multi-workspace connections and scheduled sync before rollout.
 3. Harden authentication, rate limiting, session cleanup and production security.
 4. Run deployment and hosted integration tests; document
    setup, operating limits and recovery procedures.

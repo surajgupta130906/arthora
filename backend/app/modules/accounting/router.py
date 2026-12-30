@@ -1,11 +1,12 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.modules.auth.dependencies import workspace_member, writable_workspace
 from app.modules.organizations.models import Membership
+from . import journal, zoho
 from .reports import cash_report, open_items
 from .statements import Confirmation, Statement, reconcile
 
@@ -31,3 +32,49 @@ def preview(payload: Statement, member: Membership = Depends(writable_workspace)
 @router.post("/statements/confirm")
 def confirm(payload: Confirmation, member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
     return reconcile(db, member, payload)
+
+
+@router.get("/statements/mappings")
+def list_mappings(member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    return list(journal.profiles(db, member.organization_id).values())
+
+
+@router.post("/statements/mappings", status_code=201)
+def store_mapping(payload: journal.Mapping, member: Membership = Depends(writable_workspace),
+                  db: Session = Depends(get_db)):
+    journal.save_mapping(db, member, payload)
+    return {"saved": True}
+
+
+@router.delete("/statements/mappings/{profile_id}", status_code=204)
+def delete_mapping(profile_id: int, member: Membership = Depends(writable_workspace),
+                   db: Session = Depends(get_db)):
+    journal.remove_mapping(db, member, profile_id)
+
+
+@router.get("/statements/history")
+def import_history(before: int | None = Query(None, gt=0), member: Membership = Depends(workspace_member),
+                   db: Session = Depends(get_db)):
+    return journal.receipts(db, member.organization_id, before)
+
+
+@router.get("/statements/history/{event_id}")
+def import_detail(event_id: int, member: Membership = Depends(workspace_member), db: Session = Depends(get_db)):
+    return journal.receipt_detail(db, member.organization_id, event_id)
+
+
+@router.get("/statements/zoho")
+def zoho_status(member: Membership = Depends(writable_workspace)):
+    return {"account_id": zoho.connection(member)}
+
+
+@router.post("/statements/zoho/preview")
+def zoho_preview(payload: zoho.Period, member: Membership = Depends(writable_workspace),
+                 db: Session = Depends(get_db)):
+    return zoho.review(db, member, payload)
+
+
+@router.post("/statements/zoho/confirm")
+def zoho_confirm(payload: zoho.Approval, member: Membership = Depends(writable_workspace),
+                 db: Session = Depends(get_db)):
+    return zoho.review(db, member, payload)
