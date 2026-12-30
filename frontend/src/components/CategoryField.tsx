@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { ProgressButton } from "./MotionControls";
+import { useLayoutEffect, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, Plus } from "lucide-react";
 import { workspaceClient } from "../services/workspaceApi";
 import "./CategoryField.css";
@@ -14,6 +15,7 @@ export default function CategoryField({ token, orgId, movement, value, onChange,
   onChange: (value: string) => void; quickPicks?: boolean;
 }) {
   const id = useId();
+  const menu = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLDialogElement>(null);
   const draft = useRef<HTMLInputElement>(null);
@@ -40,6 +42,33 @@ export default function CategoryField({ token, orgId, movement, value, onChange,
       }).catch(() => { if (!controller.signal.aborted) setUnavailable(true); });
     return () => controller.abort();
   }, [token, path, movement, refresh, quickPicks]);
+
+  useLayoutEffect(() => {
+    const panel = menu.current, input = field.current;
+    if (!open || !panel || !input) return;
+    const viewport = window.visualViewport;
+    function position() {
+      if (!input || !panel) return;
+      const box = input.getBoundingClientRect();
+      const top = viewport?.offsetTop ?? 0;
+      const above = box.top - top - 80; // allow for the sticky workspace header
+      const below = top + (viewport?.height ?? innerHeight) - box.bottom - 12;
+      const up = below < 240 && above > below;
+      panel.dataset.side = up ? "above" : "below";
+      panel.style.setProperty("--menu-space", Math.max(90, up ? above : below) + "px");
+    }
+    position();
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, {passive:true});
+    viewport?.addEventListener("resize", position);
+    viewport?.addEventListener("scroll", position);
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position);
+      viewport?.removeEventListener("resize", position);
+      viewport?.removeEventListener("scroll", position);
+    };
+  }, [open]);
 
   function showChoices() {
     if (!open) setRefresh(n => n + 1);
@@ -103,7 +132,7 @@ export default function CategoryField({ token, orgId, movement, value, onChange,
           onChange={e => { onChange(e.target.value); setNotice(""); setActive(-1); showChoices(); }}
           onKeyDown={keyboard} onBlur={() => { setOpen(false); setActive(-1); onChange(exact ?? clean(value)); }} />
         <ChevronDown size={17} aria-hidden="true"/>
-        {open && <div className="category-menu" id={id + "-list"} role="listbox" aria-label="Categories"
+        {open && <div className="category-menu" ref={menu} id={id + "-list"} role="listbox" aria-label="Categories"
           onMouseDown={e => e.preventDefault()}>
           <div className="category-options" role="presentation">
             {options.map((name, index) => <button type="button" role="option" key={name}
@@ -129,7 +158,7 @@ export default function CategoryField({ token, orgId, movement, value, onChange,
           onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void saveName(); } }}/></label>
         {error && <p className="negative" role="alert">{error}</p>}
         <div className="ws-actions">
-          <button type="button" className="ws-primary" disabled={saving} onClick={saveName}>{saving ? "Saving…" : "Save category"}</button>
+          <ProgressButton type="button" busy={saving} pending="Saving…" onClick={saveName}>Save category</ProgressButton>
           <button type="button" className="ws-secondary" disabled={saving} onClick={() => editor.current?.close()}>Cancel</button>
         </div>
       </dialog>

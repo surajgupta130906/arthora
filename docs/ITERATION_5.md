@@ -4,17 +4,17 @@
 
 Stop the API. From the original project folder, check for uncommitted changes
 before switching branches. If the branch already exists, use
-`git switch feature/iteration-5-5` followed by `git pull --ff-only`.
+`git switch feature/iteration-5-6` followed by `git pull --ff-only`.
 
 ```powershell
 Set-Location "$HOME\Projects\working-capital-engine"
 git status --short
 git fetch origin
-git switch --track origin/feature/iteration-5-5
+git switch --track origin/feature/iteration-5-6
 ```
 
 If the local database is already on `c518af09e326`, restart the API and
-frontend. Iterations 5.2 through 5.5 have no migrations. For older local schemas, continue
+frontend. Iterations 5.2 through 5.6 have no migrations. For older local schemas, continue
 with the backup and migration steps below.
 
 Back up the local database outside the repository. This uses the MySQL client

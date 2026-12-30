@@ -516,3 +516,24 @@ Use a fresh full QA workspace. Complete the earlier checks before saving bills.
    preview while keeping the other months. Cancel to leave the schedule intact.
 6. With insufficient history, verify the fixed-delay options still work.
    In the public demo, verify the planner works without a save action.
+
+## Iteration 5.6
+
+1. Move a mouse across **Open business workspace** and the landing feature
+   cards. The action should remain clickable at the edges. On a touch
+   screen the controls should stay still. Try both themes.
+2. Open **Explore demo** on a slow connection. Check that placeholders
+   resolve to cash cards and charts. Refresh without leaving the page.
+3. Click **Search workspace** and try **Ctrl+K**. Check typing, arrow keys,
+   Enter to navigate and Escape to dismiss. Look up a customer in a signed-in
+   workspace. After leaving search, the next search should be empty.
+4. Change chart ranges, ledger filters and Insights tabs in quick succession.
+   Verify the highlight follows the selected label after rotating a phone.
+5. Open a transaction category near the bottom of the window and again
+   near the top. Check that suggestions open where there is room, and that
+   arrow keys, Enter, Escape and custom category creation still work.
+6. Run analysis with a slow connection. The same-revision preview should
+   stay visible. The button should disable while pending and recover after
+   success or failure. Check the same feedback on sign-in and saving.
+7. Enable reduced motion and repeat. Search, selection and progress should
+   remain legible with no moving highlights, tilted cards or shimmer.

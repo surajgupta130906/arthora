@@ -1,5 +1,6 @@
+import { ThemeToggle } from "./MotionControls";
 import { memo, useState, Fragment, type ReactNode } from "react";
-import { ArrowLeft, ArrowLeftRight, Landmark, Menu, Moon, RefreshCw, ShieldCheck, Sun, UserRound, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Landmark, Menu, RefreshCw, ShieldCheck, UserRound, X, type LucideIcon } from "lucide-react";
 
 export interface ShellLink<T extends string> {
   id: T;
@@ -19,7 +20,9 @@ export function AppShell<T extends string>({ links, active, onNavigate, back, pr
   const current = links.find(link => link.id === active)?.label ?? active;
   const destination = links.find(link => link.id === previous)?.label ?? previous;
   function navigate(page: T) { onNavigate(page); setMenu(false); }
-  return <div className="workspace">
+  return <div className="workspace" onKeyDown={e => {
+    if (e.key === "Escape" && menu) { setMenu(false); e.currentTarget.querySelector<HTMLButtonElement>(".mobile-toggle")?.focus(); }
+  }}>
     {menu && <button className="mobile-overlay" aria-label="Close navigation" onClick={() => setMenu(false)} />}
     <aside className={`sidebar ${menu ? "sidebar-open" : ""}`}>
       <div className="brand"><img src="/arthora.svg" alt=""/> ARTHORA</div>
@@ -61,8 +64,8 @@ export function AppShell<T extends string>({ links, active, onNavigate, back, pr
           {onProfile && <button className="shell-profile" onClick={onProfile} title={profileName || "Profile"} aria-label={profileName || "Profile"}>
             <UserRound size={17} aria-hidden/><span>{profileName || "Profile"}</span>
           </button>}
-          {onRefresh && <button className="icon-button" onClick={onRefresh} disabled={refreshing} aria-label="Refresh data"><RefreshCw size={18}/></button>}
-          <button className="icon-button" onClick={onToggleTheme} aria-label="Toggle theme">{dark ? <Sun size={19}/> : <Moon size={19}/>}</button>
+          {onRefresh && <button className="icon-button" onClick={onRefresh} disabled={refreshing} aria-label="Refresh data" aria-busy={refreshing}><RefreshCw size={18}/></button>}
+          <ThemeToggle dark={dark} toggle={onToggleTheme}/>
         </div>
       </header>
       {children}

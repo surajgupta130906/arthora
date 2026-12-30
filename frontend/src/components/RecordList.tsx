@@ -1,3 +1,4 @@
+import { PillGroup } from "./MotionControls";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowUpRight, ArrowUpDown, ChevronLeft, ChevronRight, Landmark,
   CalendarDays, ReceiptText, Search, SlidersHorizontal } from "lucide-react";
@@ -99,10 +100,10 @@ export default function RecordList({ records, kind, actions, preset }: {
   }
 
   return <section className="panel ledger">
-    {options.length > 1 && !query.filters.id && <div className="ledger-quick" role="group" aria-label="Quick filters">
+    {options.length > 1 && !query.filters.id && <PillGroup className="ledger-quick" label="Quick filters">
       {choices.map(value => <button key={value} aria-pressed={(query.filters[quick] || "") === value}
         onClick={() => setQuick(value)}>{value ? display(quick, value) : labels[quick]}</button>)}
-    </div>}
+    </PillGroup>}
     <div className="ledger-toolbar">
       <label className="ledger-control ledger-search"><Search size={17}/>
         <input type="search" aria-label={settings.search} placeholder={settings.search} value={query.search}

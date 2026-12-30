@@ -5,6 +5,14 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 5.6 · Interface feedback
+
+Branch `feature/iteration-5-6` follows 5.5. No additional dependency, API,
+database or deployment changes. The landing page uses subtle mouse movement
+on the main action and feature cards. The workspace uses motion for search,
+selections, menus, theme switching and loading. Reduced motion keeps the
+same controls and static status messages. [Manual checks](TEST_DATA.md#iteration-56).
+
 ## Iteration 5.5 · Insights and budget planning
 
 Branch `feature/iteration-5-5` follows 5.4. It uses the existing forecast,

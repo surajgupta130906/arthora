@@ -1,3 +1,5 @@
+import { ProgressButton, Skeleton, ThemeToggle } from "./components/MotionControls";
+import { useLandingMotion } from "./lib/landingMotion";
 import Preview from "./components/Preview";
 import WorkspaceSearch from "./components/WorkspaceSearch";
 import RiskReviewPanel from "./components/RiskReviewPanel";
@@ -13,8 +15,6 @@ import {
   ArrowRight,
   ChartNoAxesCombined,
   FlaskConical,
-  Sun,
-  Moon,
   TriangleAlert,
   RefreshCw,
   Layers3,
@@ -41,6 +41,12 @@ import type {
 
 import "./App.css";
 import "./components/WorkspaceDesign.css";
+import "./components/MotionControls.css";
+
+function Feature({ children }: {children: React.ReactNode}) {
+  const tilt = useLandingMotion("tilt");
+  return <article className="tilt-frame" {...tilt}><div className="feature-card">{children}</div></article>;
+}
 
 type Page =
   | "Overview"
@@ -192,6 +198,7 @@ export default function App() {
     setSimulating(false);
   }
  }
+  const magnet = useLandingMotion("magnet");
   function toggleTheme() {
     setDark((current) => !current);
   }
@@ -214,13 +221,7 @@ export default function App() {
             </div>
 
             <div className="header-actions">
-              <button
-                className="icon-button"
-                onClick={toggleTheme}
-                aria-label="Toggle theme"
-              >
-                {dark ? <Sun size={19} /> : <Moon size={19} />}
-              </button>
+              <ThemeToggle dark={dark} toggle={toggleTheme}/>
 
               <button
                 className="primary-button"
@@ -237,8 +238,8 @@ export default function App() {
               <h1>See beyond<br/><span>the balance.</span></h1>
               <p>Track payments, plan for upcoming bills and see how a late invoice could affect your cash.</p>
               <div className="hero-actions">
-                <button className="primary-button" onClick={() => setWorkspaceMode(true)}>
-                  Open business workspace <ArrowRight size={17}/>
+                <button className="magnetic-action" {...magnet} onClick={() => setWorkspaceMode(true)}>
+                  <span className="primary-button">Open business workspace <ArrowRight size={17}/></span>
                 </button>
                 <button className="ws-secondary" onClick={enterDemo}>Launch interactive demo</button>
               </div>
@@ -268,14 +269,11 @@ export default function App() {
                   "Compare how much to collect from each customer and when to ask.",
               },
             ].map((feature) => (
-              <article
-                className="feature-card"
-                key={feature.title}
-              >
+              <Feature key={feature.title}>
                 <feature.icon size={27} />
                 <h3>{feature.title}</h3>
                 <p>{feature.description}</p>
-              </article>
+              </Feature>
             ))}
           </section>
 
@@ -302,12 +300,8 @@ export default function App() {
         workspaceDetail="Demo workspace" demo dark={dark} onToggleTheme={toggleTheme}
         onHome={() => { resetSections(); setEntered(false); }} onProfile={() => navigate("Profile")} profileName="Demo profile"
         onRefresh={loadWorkspace} refreshing={loading || simulating}>
-          {loading ? (
-            <div className="state-panel">
-              <div className="spinner" />
-              <h2>Preparing your workspace</h2>
-              <p>Loading financial data...</p>
-            </div>
+          {loading && !workspace ? (
+            <div className="page-content"><Skeleton kind="overview" label="Preparing your workspace…"/></div>
           ) : error ? (
             <div className="state-panel">
               <TriangleAlert size={36} />
@@ -507,7 +501,7 @@ export default function App() {
                       onChange={ids => { setLocks(ids); setScenario(null); }}/>
                     <ExtensionLimit value={extension} disabled={simulating} onChange={days => { setExtension(days); setScenario(null); }}/>
                     <div className="scenario-actions">
-                      <button className="primary-button" onClick={runSimulation} disabled={simulating || !workspace.payments.some(p => p.status === "pending")}><FlaskConical size={18}/>{simulating ? "Calculating impact..." : "See business impact"}</button>
+                      <ProgressButton className="primary-button" onClick={runSimulation} busy={simulating} pending="Calculating…" disabled={!workspace.payments.some(p => p.status === "pending")}><FlaskConical size={18}/>See business impact</ProgressButton>
                       <button className="text-button" disabled={simulating} onClick={() => { setExtension(7); setLocks([]); setDelays({}); setScenario(null); setScenarioError(""); }}><RefreshCw size={16}/>Reset all delays</button>
                     </div>
                     {scenarioError && <p className="negative" role="alert">{scenarioError}</p>}

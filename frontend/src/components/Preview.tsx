@@ -1,3 +1,4 @@
+import { PillGroup } from "./MotionControls";
 import { useState } from "react";
 import { CircleCheck, Clock3, TriangleAlert } from "lucide-react";
 
@@ -12,10 +13,10 @@ export default function Preview() {
   const line = values.map((v,i) => i ? "H"+x(days[i])+" V"+y(v) : "M51 "+y(v)).join(" ");
   return <section className="sample" aria-label="Example forecast">
     <div className="sample-head"><div><span>Example forecast</span><h2>₹1,00,000 invoice</h2></div>
-      <div className="ins-options" role="group" aria-label="Example invoice timing">
+      <PillGroup className="ins-options" label="Example invoice timing">
         <button aria-pressed={!late} onClick={() => setLate(false)}>On time</button>
         <button aria-pressed={late} onClick={() => setLate(true)}>15 days late</button>
-      </div>
+      </PillGroup>
     </div>
     <svg viewBox="-6 0 448 236" role="img" aria-label={late ? "Cash falls ₹60,000 below zero on payday" : "Cash stays positive through payday"}>
       <defs><linearGradient id="sample-fill" x1="0" y1="0" x2="0" y2="1">

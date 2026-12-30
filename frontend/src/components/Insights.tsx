@@ -1,3 +1,4 @@
+import { PillGroup, Skeleton, ProgressButton } from "./MotionControls";
 import { useState, type ReactNode } from "react";
 import { ArrowRight, ChartColumn, Users, ShieldQuestion, Wallet } from "lucide-react";
 import { useReport } from "../lib/useReport";
@@ -56,9 +57,9 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
   const [runs, setRuns] = useState(0);
   const path = orgId ? "/workspaces/" + orgId : "/demo";
   const report = useReport<Report>(token, path + "/insights", revision, retry);
-  const risk = useReport<Risk>(token, path + (orgId ? "/risk-intelligence" : "/intelligence"), revision, runs + 1, runs > 0 && !!orgId && writable);
+  const risk = useReport<Risk>(token, path + (orgId ? "/risk-intelligence" : "/intelligence"), revision, runs + 1, runs > 0 && !!orgId && writable, true);
   const schedule = useReport<Forecast>(token, path + "/forecast", revision, retry);
-  if (!report) return <p role="status">Loading business insights…</p>;
+  if (!report) return <Skeleton kind="insights" label="Loading business insights…"/>;
   const data = report.data;
   if (!data) return <div className="ws-alert" role="alert">Couldn’t load insights.
     <button className="ws-link" onClick={() => setRetry(n => n + 1)}>Try again</button></div>;
@@ -77,19 +78,19 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
   }
   return <div className="insights">
     <div className="ins-tools">
-      <div className="ins-options" role="group" aria-label="Insight sections">
+      <PillGroup className="ins-options" label="Insight sections">
         {(Object.keys(views) as View[]).map(label => {
           const Icon = views[label];
           return <button key={label} aria-pressed={label === "Payment risk" ? riskView : view === label} onClick={() => setView(label)}>
             <Icon size={16}/>{label}{label === "Customers" && overdue > 0 && <b aria-label={overdue + " overdue"}>{overdue}</b>}
           </button>;
         })}
-      </div>
-      {view === "Cash flow" ? <div className="ins-options" role="group" aria-label="Time period">
+      </PillGroup>
+      {view === "Cash flow" ? <PillGroup className="ins-options" label="Time period">
         {[7, 30, 90].map(n => <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>{n} days</button>)}
-      </div> : <div className="ws-actions"><span className="ws-help">{orgId ? "As of " : "Fictional data · "}{formatDate(data.as_of)}</span>
-        {riskView && orgId && <button className="ws-secondary" disabled={!risk} onClick={() => setRuns(n => n + 1)}>
-          {!risk ? "Analysing…" : runs ? "Run again" : "Run analysis"}</button>}</div>}
+      </PillGroup> : <div className="ws-actions"><span className="ws-help">{orgId ? "As of " : "Fictional data · "}{formatDate(data.as_of)}</span>
+        {riskView && orgId && <ProgressButton className="ws-secondary" busy={!risk || risk.refreshing} pending="Analysing…" onClick={() => setRuns(n => n + 1)}>
+          {runs ? "Run again" : "Run analysis"}</ProgressButton>}</div>}
     </div>
     <div hidden={view !== "Cash flow"}>
       <CashFlow key={days} period={data.periods[days]} data={data} dark={dark} navigate={onNavigate}/>
@@ -98,14 +99,15 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
       <Customers receipts={data.receipts} open={openPayments}/>
     </div>
     {(riskView || view === "Budget planner") && <section className="ins-stack">
-      {riskView && reports.length > 1 && <div className="dp-nav" role="group" aria-label="Payment reports">
+      {riskView && reports.length > 1 && <PillGroup className="dp-nav" label="Payment reports">
         {reports.map(id => <button key={id} aria-pressed={id === "Payment risk" ? overview : view === id}
           onClick={() => setView(id)}>{id === "Payment risk" ? "At a glance" : id}</button>)}
-      </div>}
+      </PillGroup>}
       {analysis?.tracking_unavailable === "migration_required" && <p className="ws-alert" role="status">
         <strong>Preview only · Tracking unavailable</strong> Back up the database and apply the Iteration 5 migration (c518af09e326) to save models and track predictions.
       </p>}
-      {!risk && <p role="status">Testing payment dates…</p>}
+      {(!risk || (!schedule && (overview || view === "Budget planner"))) &&
+        <Skeleton kind="insights" label="Testing payment dates against your bills…"/>}
       {risk?.error && <p role="alert">{risk.error} Fixed delay tests remain available. <button className="ws-link" onClick={() => setRuns(n => n + 1)}>Try again</button></p>}
       {analysis?.status === "insufficient_data" && <div className="dp-history">
         <strong>Using fixed delays · {data.receipts.dated_count} dated receipts</strong>
@@ -118,7 +120,6 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
         </details>
       </div>}
       {(overview || view === "Budget planner") && <>
-        {!schedule && <p role="status">Loading the bill schedule…</p>}
         {schedule?.error && <p role="alert">Cash schedule unavailable. <button className="ws-link" onClick={() => setRetry(n => n + 1)}>Try again</button></p>}
         {schedule?.data && risk && <DelayPlanner inputs={inputs} forecast={schedule.data} impacts={model?.impacts} risk={model}
           pending={data.receipts.pending} planner={view === "Budget planner"} create={writable && createBudget ? draft => createBudget(draft, () => {
@@ -138,7 +139,7 @@ export default function Insights({ token = "", orgId, revision = 0, writable = f
       {view === "Cash scenarios" && model && <RiskResults dark={dark} horizon={horizon} setHorizon={setHorizon} risk={model} navigate={onNavigate}/>}
       {view === "Prediction quality" && model && <PredictionQuality risk={model}/>}
       {overview && <p className="ws-help">{!orgId ? "Demo estimates use fictional payment history and assumed issue dates."
-        : writable && !analysis?.tracking_unavailable ? runs && model ? "Tracking is active. Changes to your records refresh the analysis."
+        : writable && !analysis?.tracking_unavailable ? runs && model && !risk?.refreshing ? "Tracking is active. Changes to your records refresh the analysis."
           : "Read-only preview. Run analysis to save the model and track first predictions as records change. Balances stay unchanged."
         : "Preview only. Your records stay unchanged."}</p>}
     </section>}
@@ -271,10 +272,10 @@ function Customers({ receipts, open }: { receipts: Receipts; open: OpenPayments 
     </div>
     <section className="panel">
       <div className="ins-tools"><h2>Who owes you money?</h2>
-        <div className="ins-options" role="group" aria-label="Payments by due date">
+        <PillGroup className="ins-options" label="Payments by due date">
           {["All", "Overdue", "Due soon"].map(f =>
             <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f}</button>)}
-        </div>
+        </PillGroup>
       </div>
       <p className="ws-help">{visible.length ? "Earliest due first. Select a customer to open their pending payments." :
         filter === "All" ? "Add an expected payment in Customer payments to track its due date." : "No payments in this group."}</p>
@@ -311,11 +312,11 @@ function RiskResults({ risk, navigate, horizon, setHorizon, dark }: {
     <section id="risk-simulation" tabIndex={-1} className="panel ws-card">
       <div className="ins-tools">
         <h2>Cash shortage scenarios</h2>
-        <div className="ins-options" role="group" aria-label="Risk horizon">
+        <PillGroup className="ins-options" label="Risk horizon">
           {[7, 30, 60, 0].map(n => <button key={n} aria-pressed={horizon === n} onClick={() => setHorizon(n)}>
             {n ? n + " days" : "All dates"}
           </button>)}
-        </div>
+        </PillGroup>
       </div>
       <div className="ins-charts">
         <div className="ins-detail"><strong className={windowRisk.shortfall_probability ? "negative" : "positive"}>{percent(windowRisk.shortfall_probability)} with a cash shortage</strong>

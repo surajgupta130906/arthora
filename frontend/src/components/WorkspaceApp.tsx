@@ -1,3 +1,4 @@
+import { ProgressButton, Skeleton } from "./MotionControls";
 import WorkspaceSearch from "./WorkspaceSearch";
 import RiskReviewPanel from "./RiskReviewPanel";
 import TransactionMatch from "./TransactionMatch";
@@ -124,7 +125,7 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
             <label>Full name<input name="full_name" maxLength={100} required /></label>
             <label>Business name<input name="organization_name" maxLength={150} required /></label>
           </>}
-          <button className="ws-primary" disabled={busy}>{register ? "Create workspace" : "Sign in"} <ArrowRight size={16}/></button>
+          <ProgressButton busy={busy} pending={register ? "Creating…" : "Signing in…"}>{register ? "Create workspace" : "Sign in"} <ArrowRight size={16}/></ProgressButton>
         </form>
         <button className="ws-link" onClick={() => { setRegister(!register); setError(""); }}>
           {register ? "Already registered? Sign in" : "New business? Create an account"}
@@ -482,12 +483,12 @@ function Records({ editor, canAdjust, preset, token, orgId, kind, revision, onCh
           {!activeAccounts.length ? <p className="ws-help">Create an active cash account first. <button type="button" className="ws-link" onClick={() => onNavigate("accounts")}>Open cash accounts</button></p> :
             <p className="ws-help">Saving creates one linked {isBill ? "expense" : "inflow"}. Check the account and amount before saving. Linked entries are locked.</p>}
         </fieldset>}
-        <div className="ws-form-actions"><button className="ws-primary" disabled={busy || (posting && !activeAccounts.length)}>{posting ? isBill ? "Record payment" : "Record receipt" : "Save " + title}</button>
+        <div className="ws-form-actions"><ProgressButton busy={busy} pending="Saving…" disabled={posting && !activeAccounts.length}>{posting ? isBill ? "Record payment" : "Record receipt" : "Save " + title}</ProgressButton>
           <button type="button" className="ws-secondary" onClick={() => setShowForm(false)}>Cancel</button></div>
       </form>
     </section>}
     {isBill && <BudgetReview token={token} orgId={orgId} revision={revision}/>}
-    {loading ? <p>Loading…</p> : !records.length ? <p className="ws-help">No records yet. Add your first {title} above.</p> :
+    {loading ? <Skeleton kind="records" label="Loading records…"/> : !records.length ? <p className="ws-help">No records yet. Add your first {title} above.</p> :
       <RecordList preset={preset} kind={kind} records={kind === "transactions" ? records.map(r => ({
         ...r, account_name: accounts.find(a => a.id === r.account_id)?.name ?? null,
       })) : records} actions={r => {
@@ -537,7 +538,7 @@ function Summary({ token, orgId, revision, onNavigate, dark, forecast = false }:
     return () => { active = false; };
   }, [token, orgId, revision]);
   if (error) return <div className="ws-alert" role="alert">{error}</div>;
-  if (!dashboard || !projection) return <p>Loading cash position…</p>;
+  if (!dashboard || !projection) return <Skeleton kind="overview" label="Loading cash position…"/>;
   if (!forecast) return <Overview dashboard={dashboard} forecast={projection} dark={dark} go={onNavigate}/>;
   const gap = Number(projection.maximum_funding_gap);
   const metrics = [
@@ -648,8 +649,8 @@ function Decision({ token, orgId, revision, onNavigate, dark, writable }: {
       <BillLocks bills={bills} locks={locks} disabled={!extension} onChange={ids => { setLocks(ids); changeDelays(delays); }}/>
       {requested?.length === 0 && <p role="status">The selected payments are no longer pending. Choose another payment.</p>}
       {error && <div className="ws-alert" role="alert">{error}</div>}
-      <div className="ws-actions"><button className="ws-primary" disabled={loading || busy || !payments.length} onClick={simulate}>
-        <FlaskConical size={16}/> {busy && !loading ? "Calculating…" : "Compare cash impact"}</button>
+      <div className="ws-actions"><ProgressButton busy={busy && !loading} pending="Calculating…" disabled={loading || !payments.length} onClick={simulate}>
+        <FlaskConical size={16}/> Compare cash impact</ProgressButton>
         <button className="ws-secondary" onClick={() => { setExtension(7); setLocks([]); changeDelays({}); }}>Reset</button></div>
     </section>
     {!!requested?.length && result && <section className="panel ws-card ws-decision-result"

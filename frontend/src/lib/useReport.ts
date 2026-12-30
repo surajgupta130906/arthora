@@ -3,7 +3,7 @@ import axios from "axios";
 import { riskFailure } from "./riskError";
 import { workspaceClient } from "../services/workspaceApi";
 
-export function useReport<T>(token: string, path: string, revision: number, request: number, track = false) {
+export function useReport<T>(token: string, path: string, revision: number, request: number, track = false, keepPreview = false) {
   const [result, setResult] = useState<{ path: string; revision: number; request: number; data?: T; error?: string }>();
   useEffect(() => {
     if (!request) return;
@@ -20,5 +20,8 @@ export function useReport<T>(token: string, path: string, revision: number, requ
       });
     return () => controller.abort();
   }, [token, path, revision, request, track]);
-  return result?.path === path && result.revision === revision && result.request === request ? result : undefined;
+  if (result?.path !== path || result.revision !== revision) return;
+  const refreshing = result.request !== request;
+  if (refreshing && !(keepPreview && result.data)) return;
+  return { ...result, refreshing };
 }

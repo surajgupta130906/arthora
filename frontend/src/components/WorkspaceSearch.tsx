@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { Skeleton } from "./MotionControls";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ArrowUpRight, ChevronRight, Search, X, Users, Wallet, ShieldQuestion, ChartColumn } from "lucide-react";
 import { workspaceClient, type FinancialRecord, type RecordKind } from "../services/workspaceApi";
 import { initialQuery, selectRecords, recordName, dateFields, recordAmount, type Query } from "../lib/recordQuery";
@@ -20,10 +21,11 @@ const reports = [
 ] as const;
 
 export default function WorkspaceSearch(props: Props) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (!e.repeat && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen(value => !value);
       }
@@ -32,26 +34,37 @@ export default function WorkspaceSearch(props: Props) {
     return () => window.removeEventListener("keydown", key);
   }, []);
   return <>
-    <button className="finder-trigger" aria-label="Search workspace" title="Search workspace (Ctrl + K)"
+    <button ref={trigger} aria-expanded={open} className="finder-trigger" aria-label="Search workspace" title="Search workspace (Ctrl + K)"
       aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <Search size={17}/><span>Search workspace</span><kbd>Ctrl K</kbd>
     </button>
-    {open && <Finder key={props.orgId ?? "demo"} {...props} close={() => setOpen(false)}/>}
+    {open && <Finder key={props.orgId ?? "demo"} {...props} trigger={trigger} close={() => setOpen(false)}/>}
   </>;
 }
 
-function Finder({ go, insight, token, orgId, revision, demo, close }: Props & { close: () => void }) {
+function Finder({ go, insight, token, orgId, revision, demo, trigger, close }: Props & { trigger: RefObject<HTMLButtonElement | null>; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [term, setTerm] = useState("");
   const [data, setData] = useState<{ rows: Source; revision: number }>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = dialog.current!;
+    const source = trigger.current?.getBoundingClientRect();
     node.showModal();
-    node.querySelector("input")?.focus();
+    node.querySelector("input")?.focus({ preventScroll: true });
+    // Expand the search surface from its launcher without stretching type.
+    if (source && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const target = node.getBoundingClientRect();
+      const x = source.left - target.left;
+      const y = source.top - target.top;
+      node.animate([
+        {transform:`translate(${x}px, ${y}px)`, clipPath:`inset(0 ${Math.max(0,target.width-source.width)}px ${Math.max(0,target.height-source.height)}px 0 round 12px)`, opacity:.65},
+        {transform:"none", clipPath:"inset(0 0 0 0 round 17px)", opacity:1},
+      ], {duration:250, easing:"cubic-bezier(.16,.84,.24,1)"});
+    }
     return () => node.close();
-  }, []);
+  }, [trigger]);
   // Load only while searching. Closing the dialog discards private results.
   const query = term.trim().toLocaleLowerCase("en-IN");
   const needsData = !!query && !!orgId && data?.revision !== revision;
@@ -113,7 +126,7 @@ function Finder({ go, insight, token, orgId, revision, demo, close }: Props & { 
     </div>
     <div className="finder-list" key={query}>
       {needsData && (error ? <p role="alert">Couldn’t load records. <button onClick={() => {setError(false); setRetry(n => n + 1);}}>Retry</button></p>
-        : <p role="status">Searching your records…</p>)}
+        : <Skeleton kind="search" label="Searching your records…"/>)}
       {matches.map(({kind, section, list, preset}) => <section key={kind}>
         <h3>{section.label} · {list.length}</h3>
         {list.slice(0, 4).map(r => <button key={String(r.id)} onClick={() => pick(() =>

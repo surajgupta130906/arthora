@@ -1,3 +1,4 @@
+import { PillGroup } from "./MotionControls";
 import { useState, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarDays, ChartNoAxesCombined, ChevronRight,
   CircleCheck, FlaskConical, Landmark, ReceiptText, ShieldQuestion, TriangleAlert, Wallet } from "lucide-react";
@@ -24,10 +25,10 @@ export function CashSchedule({ forecast, go }: { forecast: Forecast; go: Go }) {
   const events = forecast.timeline.filter(e => filter === "All" || (filter === "Bills" ? e.type === "outflow" : e.type === "inflow"));
   return <section className="panel schedule">
     <div className="ins-tools"><h2>Cash timeline</h2>
-      <div className="ins-options" role="group" aria-label="Timeline filters">
+      <PillGroup className="ins-options" label="Timeline filters">
         {["All", "Receipts", "Bills"].map(name => <button key={name} aria-pressed={name === filter}
           onClick={() => {setFilter(name); expand(false);}}>{name}</button>)}
-      </div>
+      </PillGroup>
     </div>
     {!events.length && <p className="ws-help">No {filter === "All" ? "cash movements" : filter.toLowerCase()} scheduled.</p>}
     {events.slice(0, expanded ? events.length : 5).map(event => {

@@ -1,16 +1,16 @@
 .application {
-  --background: #0a1120;
-  --sidebar: #0d1627;
-  --surface: #121e32;
-  --elevated: #1a2940;
-  --border: #263750;
+  --background: #091222;
+  --sidebar: #0c172a;
+  --surface: #111f35;
+  --elevated: #192c46;
+  --border: #2a405d;
   --text: #f0f5ff;
-  --muted: #a2b4cf;
-  --accent: #3860d9;
-  --accent-deep: #284cb7;
-  --accent-text: #93b8ff;
-  --green: #51ddbc;
-  --gold: #ffc36a;
+  --muted: #adc0da;
+  --accent: #345ed8;
+  --accent-deep: #2647ae;
+  --accent-text: #9fc3ff;
+  --green: #54e0c0;
+  --gold: #ffca78;
   --violet: #b8a0ff;
   --red: #ff888d;
   --tint: color-mix(in srgb, var(--accent-text) 12%, transparent);
@@ -23,18 +23,18 @@
 }
 
 .application.light {
-  --background: #f3f6fb;
+  --background: #f2f6fc;
   --sidebar: #fff;
   --surface: #fff;
   --elevated: #f1f5fb;
-  --border: #dce4f0;
+  --border: #d6e1f0;
   --text: #162643;
-  --muted: #526680;
+  --muted: #4c607b;
   --accent: #2857d4;
   --accent-deep: #2045b4;
   --accent-text: #2450c4;
-  --green: #087b68;
-  --gold: #965209;
+  --green: #007460;
+  --gold: #905007;
   --violet: #7742bf;
   --red: #ba3145;
   --shadow: 0 3px 10px #233f7107;
@@ -965,11 +965,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .application *,
-  .application *::before,
-  .application *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+  .application *, .application *::backdrop,
+  .application *::before, .application *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }
 

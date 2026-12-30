@@ -1,3 +1,4 @@
+import { PillGroup } from "./MotionControls";
 import { ArrowRight, CalendarDays, HandCoins, Layers } from "lucide-react";
 import type { CollectionPlan, Intelligence, JointCase, JointRisk } from "../types/finance";
 import { currency, formatDate } from "../lib/format";
@@ -61,9 +62,9 @@ export default function JointRiskPanel({ joint, simulation, revision, choice, ch
       </div>
       <p>The shared shock uses one random draw for all customers, so delays can occur together more often. Each invoice keeps its own chance of being late. This is a stress test. Actual customer correlations are unknown.</p>
     </details> : <p className="ws-help">These stress tests use scheduled dates. Overlap probabilities need at least two scored invoices.</p>}
-    <div className="ins-options" role="group" aria-label="Combined delay scenario">
+    <PillGroup className="ins-options" label="Combined delay scenario">
       {keys.map(key => <button key={key} aria-pressed={key === active} onClick={() => choose(key)}>{scenarios[key][0]}</button>)}
-    </div>
+    </PillGroup>
     <div aria-live="polite" className="joint-body">
       <p className="ws-help">{scenarios[active][1]}</p>
       <details key={active} className="joint-invoices">

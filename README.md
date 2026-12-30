@@ -6,14 +6,20 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
-## Iteration 5.5 · Plan spending around late payments
+## Iteration 5.6 · Workspace navigation and feedback
 
-Use branch `feature/iteration-5-5`. This update uses the existing
+Use branch `feature/iteration-5-6`. This update uses the existing
 Iteration 5 schema. If still on Iteration 4.5, stop the API and
 [back up and migrate your local database](docs/ITERATION_5.md#local-update-on-windows)
 to `c518af09e326` for saved predictions.
 Start both servers. The demo and signed-in workspace share a cash overview.
 
+- Search opens from the toolbar or **Ctrl+K**. Use the arrow keys, Enter
+  and Escape. Selected filters, tabs and chart ranges share a moving
+  indicator. Loading placeholders give way to the corresponding report.
+- During analysis, the last preview stays visible for the same ledger
+  revision. A moving bar means work is in progress. It does not measure
+  the percentage complete. [Check the interactions](docs/TEST_DATA.md#iteration-56).
 - Select a balance card to open its records. Choose a scheduled receipt
   or bill on the timeline to see its exact record.
 - Use **Search workspace** or **Ctrl+K** (**Cmd+K** on Mac) to find a

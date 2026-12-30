@@ -1,3 +1,4 @@
+import { PillGroup } from "../MotionControls";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import ReactECharts from "echarts-for-react";
@@ -69,10 +70,10 @@ export default function CashFlowChart({ forecast, baseline, dark = true }: {
     }] : [])],
   };
   return <div className="projection">
-    <div className="chart-ranges" role="group" aria-label="Chart time range">
+    <PillGroup className="chart-ranges" label="Chart time range">
       {[7, 30, 60, 0].map(range => <button key={range} aria-pressed={days === range}
         onClick={() => { setDays(range); setPicked(""); }}>{range ? range + "D" : "All"}</button>)}
-    </div>
+    </PillGroup>
     <div className="op-range" aria-live="polite">
       <span>{baseline ? "With delays" : "Cash flow"} through<strong>{formatDate(dates[dates.length-1])}</strong></span>
       <span>Expected in<strong>{currency(totals.received)}</strong></span>
