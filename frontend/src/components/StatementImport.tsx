@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import axios from "axios";
 import { ArrowRight, FileSpreadsheet } from "lucide-react";
 import { workspaceClient } from "../services/workspaceApi";
-import { statementLabels as labels, decimal, download, money, reviewTotals, units, type StatementRow } from "../lib/accounting";
+import { keepNonMoneyEdits, missingStatementFields, statementLabels as labels, decimal, download, money, reviewTotals, units, type StatementRow } from "../lib/accounting";
 import { useReport } from "../lib/useReport";
 import { formatDate } from "../lib/format";
 import { ProgressButton, Skeleton } from "./MotionControls";
@@ -12,6 +12,7 @@ import type { WorkspacePage } from "./workspaceNavigation";
 const businessDate=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Kolkata"});
 
 type Preview = {
+  layout:"signed"|"split";
   source_rows?:{line:number;cells:string[]}[];
   columns:string[]; sample?:string[][]; mapping:Record<string,string>; errors:string[]; rows:StatementRow[];
   balance:string; preview:string; matches:Record<string,{id:number;category:string;description:string;linked:boolean}[]>;
@@ -36,6 +37,8 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const [end,setEnd]=useState(today);
   const [account,select]=useState("");
   const [layout,setLayout]=useState("signed");
+  const [formatHint,setFormatHint]=useState("");
+  const [detectLayout,detect]=useState(true);
   const [file,setFile]=useState<File>();
   const input=useRef<HTMLInputElement>(null);
   const [result,setResult]=useState<Preview>();
@@ -55,12 +58,12 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const connected=connection?.data?.account_id;
   const sourceRows=result?.source_rows??[];
   const unmapped=Object.keys(mapping).filter(k=>!["category","description"].includes(k) && !mapping[k]);
-  const missing=unmapped.filter(k=>!sourceRows.length || sourceRows.some(r=>!edits[r.line]?.[k]?.trim()));
+  const missing=missingStatementFields(unmapped,sourceRows,edits);
   const assigned=Object.values(mapping).filter(Boolean);
   const duplicate=new Set(assigned).size!==assigned.length;
   const ready=selected && (zoho?connected===selected.id && start && end && start<=end && end<=today:file);
   function reset(){
-    inform(""); setError(""); setResult(undefined); setNotice(""); setMapping({}); setEdits({}); decide({}); modify(false);
+    setFormatHint(""); detect(true); inform(""); setError(""); setResult(undefined); setNotice(""); setMapping({}); setEdits({}); decide({}); modify(false);
   }
   function discard(){
     reset(); setFile(undefined); setClosing(""); rename("");
@@ -70,6 +73,13 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
     reset(); choose(id);
     const saved=choices.find(p=>p.id===Number(id));
     if(saved) setLayout(saved.layout);
+  }
+  function changeLayout(next:string){
+    const kept=keepNonMoneyEdits(edits);
+    setLayout(next); apply(""); setEdits(kept);
+    // An explicit change on a preview allows manually mapping unusual headers.
+    detect(!result);
+    if(result) setFormatHint("Amount format changed. Date and text edits are kept. Preview to check the amount columns.");
   }
   async function manage(remove:boolean){
     if(busy || !selected || (remove && !window.confirm("Remove this saved mapping for everyone in the workspace? Existing imports will stay intact."))) return;
@@ -108,7 +118,15 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
       }
       const api=workspaceClient(token);
       if(!commit){
-        const {data}=await api.post<Preview>(path+"/preview",body);
+        const {data}=await api.post<Preview>(path+"/preview",body,
+          !zoho && detectLayout ? {params:{detect_layout:true}} : undefined);
+        if(!zoho && data.layout && data.layout!==layout){
+          setLayout(data.layout); choose("");
+          setFormatHint(data.layout==="signed"
+            ?"Detected a single Amount column. Positive values are money in and negative values are money out."
+            :"Detected separate Debit and Credit columns. Check the amounts before confirming.");
+        }
+        detect(false);
         setResult(data); setMapping(data.mapping); decide({}); setSnapshot(revision); modify(false);
       }else{
         const {data}=await api.post<{created:number;matched:number;skipped:number}>(path+"/confirm",
@@ -139,7 +157,8 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
       ["SAMPLE-02",date,...(layout==="signed"?[-2500]:[2500,""]),"Transport","Fictional delivery"],
     ]);
   }
-  const review=result && !modified && snapshot===revision && !result.errors.length ? result : undefined;
+  const review=result && result.preview && !modified && !missing.length && !duplicate &&
+    snapshot===revision && !result.errors.length ? result : undefined;
   const totals=review && reviewTotals(review.rows,decisions,review.balance);
   const validClosing=/^-?\d{1,15}(\.\d{1,4})?$/.test(closing);
   const diff=totals && validClosing ? units(totals.after)-units(closing) : 0n;
@@ -175,12 +194,13 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
               onChange={e=>{reset();setEnd(e.target.value);setClosing("");}}/></label>
             {!selected && <p role="alert">Activate the configured account first.</p>}
           </> : <>
-          <label>Amount format<select value={layout} disabled={!!busy} onChange={e=>{setLayout(e.target.value);apply("");}}>
+          <label>Amount format<select value={layout} disabled={!!busy} onChange={e=>changeLayout(e.target.value)}>
             <option value="signed">Signed (+ in / − out)</option><option value="split">Debit and credit columns</option></select></label>
           <label>CSV statement<input type="file" ref={input} accept=".csv,text/csv" disabled={!!busy}
             onChange={e=>{reset();setFile(e.target.files?.[0]);setClosing("");}}/></label>
           </>}
         </div>}
+      {!zoho && formatHint && <p role="status" className="ws-help">{formatHint}</p>}
       {!zoho && selected && choices.length>0 && <div className="ws-form mapping-tools">
         <label>Saved mapping<select value={profileId} disabled={!!busy} onChange={e=>apply(e.target.value)}>
           <option value="">Detect columns automatically</option>
@@ -209,7 +229,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
           }}/>
         {duplicate && <p className="rp-amber" role="alert">A column is selected twice. Clear one selection.</p>}
         {modified && <p className="rp-amber" role="status">{missing.length?
-          "Choose columns for "+missing.map(k=>labels[k]).join(", ")+".":"Choose Preview again to check the updated columns."}</p>}
+          "Still needed: "+missing.map(k=>labels[k]).join(", ")+". Check Amount format or preview for details.":"Choose Preview again to check your edits."}</p>}
         {review && <p className="ws-help" role="status">Extracted {review.rows.length} {review.rows.length===1?"transaction":"transactions"}. Review the amounts below before confirming.</p>}
       </>}
       {!zoho && review && !unmapped.length && <div className="ws-form mapping-tools">
@@ -220,7 +240,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
       </div>}
       {mappingNotice && <p role="status">{mappingNotice}</p>}
       {(!zoho || !!connected) && <div className="ws-actions">
-        <ProgressButton busy={busy==="preview"} pending="Checking…" disabled={!ready || !!busy || !!missing.length || duplicate} onClick={()=>submit(false)}>
+        <ProgressButton busy={busy==="preview"} pending="Checking…" disabled={!ready || !!busy} onClick={()=>submit(false)}>
           {result?"Preview again":zoho?"Preview Zoho entries":"Preview statement"}</ProgressButton>
         {file && <button className="ws-link" disabled={!!busy} onClick={discard}>Clear file · {file.name}</button>}
         <small className="ws-help">{zoho?"Preview reads Zoho without posting transactions.":"Preview sends the file to your Arthora server. It does not post transactions."}</small>

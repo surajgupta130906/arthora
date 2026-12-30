@@ -107,9 +107,22 @@ def detect_columns(fields, headers):
     return mapping
 
 
-def read_statement(payload, account, *, editable=True):
-    convert, money_fields = ADAPTERS[payload.layout]
-    fields = ["reference", "date", *money_fields, "category", "description"]
+def preview_layout(payload, headers):
+    # Only recover a stale selection when the two formats are unambiguous.
+    # Never reinterpret a manual amount, a working custom mapping or mixed headers.
+    if any(set(edit).intersection(("amount", "debit", "credit")) for edit in payload.edits.values()):
+        return payload.layout
+    if any(payload.mapping.get(k) in headers for k in ADAPTERS[payload.layout][1]):
+        return payload.layout
+    found = detect_columns(["reference", "amount", "debit", "credit"], headers)
+    if found["amount"] and not (found["debit"] or found["credit"]):
+        return "signed"
+    if not found["amount"] and found["debit"] and found["credit"]:
+        return "split"
+    return payload.layout
+
+
+def read_statement(payload, account, *, editable=True, detect_layout=False):
     reader = statement_reader(payload.csv_text)
     try:
         headers = [h.strip() for h in next(reader, [])]
@@ -117,14 +130,22 @@ def read_statement(payload, account, *, editable=True):
             raise HTTPException(422, "Only one column found. Export as CSV with comma, semicolon or tab separators.")
         if not headers or len(headers) > 80 or any(not h or len(h) > 120 for h in headers) or len(set(headers)) != len(headers):
             raise HTTPException(422, "Use a CSV header with unique, non-empty column names.")
+        layout = preview_layout(payload, headers) if detect_layout else payload.layout
+        convert, money_fields = ADAPTERS[layout]
+        fields = ["reference", "date", *money_fields, "category", "description"]
         mapping = payload.mapping or detect_columns(fields, headers)
+        if layout != payload.layout:
+            mapping = detect_columns(fields, headers)
+            for k in ("reference", "date", "category", "description"):
+                if payload.mapping.get(k) in headers:
+                    mapping[k] = payload.mapping[k]
         if any(set(changes) - set(fields) for changes in payload.edits.values()):
             raise HTTPException(422, "Edit only fields in the selected amount format.")
         if set(mapping) - set(fields):
             raise HTTPException(422, "The mapping does not match the amount format. Reset the mapping and preview again.")
         used = [h for h in mapping.values() if h]
         mapping = {k: mapping.get(k) if mapping.get(k) in headers else "" for k in fields}
-        response = {"columns": headers, "mapping": mapping, "rows": [], "errors": [], "sample": []}
+        response = {"layout": layout, "columns": headers, "mapping": mapping, "rows": [], "errors": [], "sample": []}
         if set(used) - set(headers):
             response["errors"].append("Column names changed. Check the missing fields and preview again.")
         if len(used) != len(set(used)):
@@ -146,13 +167,20 @@ def read_statement(payload, account, *, editable=True):
             response["source_rows"] = records
         if payload.edits.keys() - {r["line"] for r in records}:
             response["errors"].append("A corrected row is missing. Reload the original file.")
-        missing = [k for k in fields[:-2] if not mapping[k] and
-                   not all(k in payload.edits.get(r["line"], {}) for r in records)]
+        missing = []
+        for k in fields[:-2]:
+            if mapping[k]:
+                continue
+            # A custom debit is only needed on outgoing rows. split() validates
+            # that each row has exactly one nonzero side after edits are applied.
+            provided = [k in payload.edits.get(r["line"], {}) for r in records]
+            if not (any(provided) if k in ("debit", "credit") else all(provided)):
+                missing.append(k)
         if missing:
             names = {"reference": "Unique reference", "date": "Date", "amount": "Signed amount",
                      "debit": "Debit", "credit": "Credit"}
             response["errors"].append("Choose columns for " + ", ".join(names[k] for k in missing) + ".")
-            other = "split" if payload.layout == "signed" else "signed"
+            other = "split" if layout == "signed" else "signed"
             alternatives = ADAPTERS[other][1]
             detected = detect_columns(["reference", *alternatives], headers)
             if set(missing).intersection(money_fields) and all(detected[k] for k in alternatives):
@@ -208,7 +236,7 @@ def entry(tx):
     return dict(id=tx.id, date=str(tx.transaction_date), amount=format(amount, ".4f"), account_id=tx.account_id)
 
 
-def reconcile(db, member, payload: Statement, *, source="csv"):
+def reconcile(db, member, payload: Statement, *, source="csv", detect_layout=False):
     write = isinstance(payload, Confirmation)
     org = member.organization_id
     if not inspect(db.connection()).has_table("statement_links"):
@@ -219,7 +247,8 @@ def reconcile(db, member, payload: Statement, *, source="csv"):
                    FinancialAccount.id == payload.account_id, FinancialAccount.is_active.is_(True))).first()
     if not account:
         raise HTTPException(404, "Active account not found.")
-    result = read_statement(payload, account, editable=source == "csv")
+    result = read_statement(payload, account, editable=source == "csv",
+                            detect_layout=detect_layout and not write and source == "csv")
     if result["errors"]:
         if write:
             raise HTTPException(422, "Correct all rows before confirming.")
@@ -263,7 +292,7 @@ def reconcile(db, member, payload: Statement, *, source="csv"):
             row.update(status="review", group=group)
         else:
             row.update(status="new")
-    result["preview"] = digest(json.dumps([org, account.id, source, payload.layout, result], sort_keys=True))
+    result["preview"] = digest(json.dumps([org, account.id, source, result["layout"], result], sort_keys=True))
     if not write:
         return result
     if result["errors"] or payload.preview != result["preview"]:

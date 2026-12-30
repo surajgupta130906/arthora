@@ -54,3 +54,20 @@ export function reviewTotals(rows: StatementRow[], decisions:Record<number,numbe
 
 export const statementLabels:Record<string,string>={date:"Date",reference:"Unique reference",amount:"Signed amount",
   credit:"Credit / money in",debit:"Debit / money out",description:"Description (optional)",category:"Category (optional)"};
+
+// Changing the sign convention invalidates amount corrections only.
+export function keepNonMoneyEdits(edits:Record<number,Record<string,string>>) {
+  const result:typeof edits={};
+  for(const [line,changes] of Object.entries(edits)){
+    const kept=Object.fromEntries(Object.entries(changes).filter(([k])=>!["amount","debit","credit"].includes(k)));
+    if(Object.keys(kept).length) result[Number(line)]=kept;
+  }
+  return result;
+}
+
+export function missingStatementFields(fields:string[],rows:{line:number}[],edits:Record<number,Record<string,string>>) {
+  return fields.filter(field=>{
+    if(field==="debit" || field==="credit") return !rows.some(r=>field in (edits[r.line]??{}));
+    return !rows.length || rows.some(r=>!edits[r.line]?.[field]?.trim());
+  });
+}

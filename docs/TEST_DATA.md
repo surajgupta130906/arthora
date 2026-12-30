@@ -606,3 +606,17 @@ file sample still shows 12500. After **Preview again** the change is
 or future date must block confirmation. Restore valid values and check
 that the dashboard stays at ₹70,000 until confirming. Use a separate
 workspace if running the original 6.1 checklist with unedited amounts.
+
+### Recheck custom dates when the amount format changes
+
+1. Select **Debit and credit columns** before loading `01-monthly.csv`.
+   Preview the file. Arthora should detect **Signed (+ in / − out)** and
+   map **Amount** without asking for separate debit and credit values.
+2. Choose **Date → Custom date**. Apply 25 Dec 2026 to both rows, then
+   change only the second row to 27 Dec 2026. Choose **Done**.
+3. **Preview again** should remain clickable. Check the reviewed rows for
+   ₹12,500 in on 25 Dec and ₹2,500 out on 27 Dec. In a fresh test account
+   the projected change is +₹10,000. Stop before confirming.
+4. Switch to the wrong amount format manually and preview. Check that
+   the missing columns are explained and confirmation is unavailable.
+   Switch back to **Signed** and preview again. Both dates should remain.

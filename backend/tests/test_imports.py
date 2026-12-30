@@ -271,3 +271,53 @@ def test_edited_split_columns_still_validate_direction_date_and_reference(paymen
     preview = call("statements/preview", data)
     assert preview["rows"][0]["amount"] == "40.01"
     assert not call("transactions")
+
+
+def test_date_edit_recovers_signed_file_after_split_selection(payment_case):
+    call, _, post = payment_case
+    path = "statements/preview?detect_layout=true"
+    file = dict(account_id=post()["account_id"], layout="split",
+                csv_text=f"Bank code,Date,Amount,Category,Description\nQA61-IN,{day()},12500,Sales,Order\nQA61-OUT,{day()},-2500,Transport,Delivery")
+    for mapping in [{}, {"reference":"Bank code", "date":"Date", "debit":"Debit", "credit":"Credit"}]:
+        initial = call(path, dict(file, mapping=mapping))
+        assert initial["layout"] == "signed" and not initial["errors"]
+        assert initial["mapping"]["amount"] == "Amount" and "debit" not in initial["mapping"]
+    edited = dict(file, layout=initial["layout"], mapping=initial["mapping"],
+                  edits={"2":{"date":day(-5)}, "3":{"date":day(-3)}})
+    result = call("statements/preview", edited)
+    assert not result["errors"] and [x["date"] for x in result["rows"]] == [day(-5), day(-3)]
+    assert [x["amount"] for x in result["rows"]] == ["12500","-2500"]
+    assert not call("transactions")
+    call("statements/confirm", dict(edited, preview=result["preview"], closing="60000"))
+    assert call("statements/history")["items"][0]["layout"] == "signed"
+
+
+def test_date_preview_split_file_and_custom_sides(payment_case):
+    call, _, post = payment_case
+    file = statement(post()["account_id"], f"Reference,Date,Debit,Credit\nA,{day()},,500\nB,{day()},100,")
+    path = "statements/preview?detect_layout=true"
+    result = call(path, file)
+    assert result["layout"] == "split" and not result["errors"]
+    file.update(layout="split", edits={"2":{"credit":"500","date":day(-1)}, "3":{"debit":"100","date":day(-2)}},
+                mapping={"reference":"Reference","date":"Date","debit":"","credit":""})
+    result = call("statements/preview", file)
+    assert not result["errors"] and [x["amount"] for x in result["rows"]] == ["500", "-100"]
+    for debit in ("", "100"):
+        file["edits"]["2"]["debit"] = debit
+        file["edits"]["2"]["credit"] = "500" if debit else ""
+        result = call("statements/preview", file)
+        assert result["errors"] and "preview" not in result
+        call("statements/confirm",dict(file,preview="0"*64),422)
+    assert not call("transactions")
+
+
+def test_auto_detection_respects_mixed_headers_and_custom_mapping(payment_case):
+    call, _, post = payment_case
+    path = "statements/preview?detect_layout=true"
+    file = statement(post()["account_id"], f"Reference,Date,Amount,Debit,Credit\nA,{day()},-100,100,")
+    assert call(path,file)["layout"] == "signed"
+    assert call(path,dict(file, layout="split"))["layout"] == "split"
+    file.update(csv_text=f"Reference,Date,Amount,Out,In\nA,{day()},200,100,",
+                layout="split",mapping=dict(reference="Reference",date="Date",debit="Out",credit="In"))
+    result = call(path,file)
+    assert result["layout"] == "split" and result["rows"][0]["amount"] == "-100"

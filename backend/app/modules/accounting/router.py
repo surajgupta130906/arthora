@@ -25,8 +25,9 @@ def outstanding(org_id: int, member: Membership = Depends(workspace_member), db:
 
 
 @router.post("/statements/preview")
-def preview(payload: Statement, member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
-    return reconcile(db, member, payload)
+def preview(payload: Statement, detect_layout: bool = False,
+            member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    return reconcile(db, member, payload, detect_layout=detect_layout)
 
 
 @router.post("/statements/confirm")

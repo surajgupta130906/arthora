@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { csvText, units, decimal, money, reviewTotals } from "../src/lib/accounting.ts";
+import { csvText, units, decimal, money, reviewTotals, keepNonMoneyEdits, missingStatementFields } from "../src/lib/accounting.ts";
 
 test("statement arithmetic preserves four decimals and Indian groupings",()=>{
   for(const v of ["0.0000","-0.0001","123456789012345.1234"]) assert.equal(decimal(units(v)),v);
@@ -24,4 +24,16 @@ test("skipping an already linked movement under another reference leaves cash un
   const rows=[{status:"review",line:2,amount:"-80"},{status:"new",line:3,amount:"500.01"}];
   assert.deepEqual(reviewTotals(rows,{2:-1},"100"),{additions:1,matched:0,skipped:1,undecided:0,
     duplicate:false,net:"500.0100",after:"600.0100"});
+});
+
+test("amount format changes keep date and text edits, dropping only the obsolete amounts",()=>{
+  const edits={2:{date:"2026-12-25",category:"Sales",credit:"123"},3:{date:"2026-12-27",debit:"12"},4:{amount:"-20"}};
+  assert.deepEqual(keepNonMoneyEdits(edits),{2:{date:"2026-12-25",category:"Sales"},3:{date:"2026-12-27"}});
+  assert.equal(edits[2].credit,"123");
+});
+
+test("incoming rows need no manual debit and outgoing rows need no manual credit",()=>{
+  const rows=[{line:2},{line:3}],edits={2:{date:"2026-12-25",credit:"12500"},3:{date:"2026-12-27",debit:"2500"}};
+  assert.deepEqual(missingStatementFields(["date","debit","credit"],rows,edits),[]);
+  assert.deepEqual(missingStatementFields(["reference","date","debit"],rows,{2:edits[2]}),["reference","date","debit"]);
 });
