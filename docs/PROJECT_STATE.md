@@ -5,6 +5,15 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 6.2 · Resolve statement conflicts and find receipts
+
+Branch `feature/iteration-6-2` continues from 6.1 with no new packages or
+schema changes. CSV previews compare previously recorded references with
+the ledger. Writers can restore references or explicitly exclude conflicting
+rows before another preview. History now supports search, source filters,
+oldest/newest ordering, exclusions and a view of changed or unavailable entries.
+[Local update and verification](TEST_DATA.md#iteration-62).
+
 ## Iteration 6.1 · Repeat imports and reconciliation history
 
 Branch `feature/iteration-6-1` follows 6.0. [Setup and limits](ITERATION_6_1.md).

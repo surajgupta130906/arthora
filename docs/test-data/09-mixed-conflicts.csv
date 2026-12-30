@@ -1,0 +1,4 @@
+Bank code,Date,Amount,Category,Description
+QA61-IN,2026-12-30,12500,Sales,Stationery order
+QA61-OUT,2026-12-30,-2700,Transport,Local delivery
+QA62-NEW,2026-12-30,425,Sales,New order

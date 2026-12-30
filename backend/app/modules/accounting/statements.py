@@ -31,6 +31,7 @@ class Statement(BaseModel):
     layout: Literal["signed", "split"]
     mapping: dict[str, str] = Field(default_factory=dict, max_length=7)
     edits: dict[int, CellChanges] = Field(default_factory=dict, max_length=1000)
+    exclude_conflicts: set[Annotated[int, Field(gt=1)]] = Field(default_factory=set, max_length=1000)
 
 
 class Confirmation(Statement):
@@ -276,22 +277,46 @@ def reconcile(db, member, payload: Statement, *, source="csv", detect_layout=Fal
                 Transaction.transaction_date.between(account.opening_date, business_today())))), Decimal(0))
     result["balance"] = str(balance)
     result["matches"] = {}
+    conflicts = {}
     for row in rows:
         key = digest(row["reference"].casefold())
         match = row["date"], Decimal(row["amount"])
         original_key = digest(row.get("original_reference", row["reference"]).casefold())
         if original_key != key and original_key in by_key and key not in by_key:
-            result["errors"].append(f"Row {row['line']} · This original reference is already recorded. Restore it to avoid a duplicate.")
-        if key in by_key:
+            conflicts[row["line"]] = ("reference", by_key[original_key])
+        elif key in by_key:
             if existing.get(by_key[key]) != match:
-                result["errors"].append(f"Row {row['line']} · Reference already used with a changed or removed entry.")
-            row.update(status="known", transaction_id=by_key[key])
+                conflicts[row["line"]] = ("changed", by_key[key])
+            else:
+                row.update(status="known", transaction_id=by_key[key])
         elif candidates[match]:
             group = str(candidates[match][0]["id"])
             result["matches"][group] = candidates[match]
             row.update(status="review", group=group)
         else:
             row.update(status="new")
+    # A conflict can involve a different date or a moved, reversed or deleted entry.
+    # Only fetch active transactions for this workspace, including on confirmation.
+    ids = {tx for _, tx in conflicts.values() if tx is not None} - transactions.keys()
+    if ids:
+        transactions.update({t.id: t for t in read(active_transactions(org).where(Transaction.id.in_(ids)))})
+    excluded = payload.exclude_conflicts
+    if excluded and (source != "csv" or excluded - conflicts.keys()):
+        raise HTTPException(409, "The conflicting rows changed. Clear exclusions and preview again.")
+    for row in rows:
+        line = row["line"]
+        if line not in conflicts:
+            continue
+        reason, tx_id = conflicts[line]
+        tx = transactions.get(tx_id)
+        if not tx and reason == "changed":
+            reason = "unavailable"
+        row.update(status="excluded" if line in excluded else "conflict",
+                   conflict=reason, recorded=entry(tx) if tx else None)
+        if line not in excluded:
+            message = ("This original reference is already recorded. Restore it to avoid a duplicate."
+                       if reason == "reference" else "Reference already used with a changed or removed entry.")
+            result["errors"].append(f"Row {line} · {message}")
     result["preview"] = digest(json.dumps([org, account.id, source, result["layout"], result], sort_keys=True))
     if not write:
         return result
@@ -301,7 +326,7 @@ def reconcile(db, member, payload: Statement, *, source="csv", detect_layout=Fal
         raise HTTPException(422, "Decide how to handle every potential match.")
     created, matched, used, pending = [], [], set(), []
     for row in rows:
-        if row["status"] == "known":
+        if row["status"] in ("known", "excluded"):
             continue
         decision = payload.decisions.get(row["line"], 0)
         if decision:
@@ -331,7 +356,7 @@ def reconcile(db, member, payload: Statement, *, source="csv", detect_layout=Fal
         db.flush()
         # Retire superseded reference keys too. Replaying the unedited file must
         # not create fresh cash when both reference and amount/date were changed.
-        reserved = set(by_key) | {digest(r["reference"].casefold()) for r in rows}
+        reserved = set(by_key) | {digest(r["reference"].casefold()) for r, _ in pending}
         for row, target in pending:
             if row.get("original_reference"):
                 old = digest(row["original_reference"].casefold())
@@ -345,6 +370,8 @@ def reconcile(db, member, payload: Statement, *, source="csv", detect_layout=Fal
         log(db, member, "Reconciled statement", {"account_id": account.id, "layout": payload.layout,
             "account": account.name, "source": source, "change": str(change), "after": str(after),
             "checked": payload.closing is not None,
+            "excluded_rows": [{"line": r["line"], "reason": r["conflict"]}
+                              for r in rows if r["status"] == "excluded"],
             "entries": [entry(transactions[t] if isinstance(t, int) else t) for _, t in pending],
             "corrected_rows": [{"line": row["line"], "fields": row["edited"]}
                                for row, _ in pending if row.get("edited")],

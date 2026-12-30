@@ -6,6 +6,15 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Iteration 6.2 · Resolve statement conflicts and find receipts
+
+Branch `feature/iteration-6-2` continues from 6.1 with no new packages or
+schema changes. CSV previews compare previously recorded references with
+the ledger. Writers can restore references or explicitly exclude conflicting
+rows before another preview. History now supports search, source filters,
+oldest/newest ordering, exclusions and a view of changed or unavailable entries.
+[Local update and verification](docs/TEST_DATA.md#iteration-62).
+
 ## Iteration 6.1 · Repeat imports and reconciliation history
 
 Use [the Windows update guide](docs/ITERATION_6_1.md) for branch

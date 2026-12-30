@@ -2,6 +2,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from sqlalchemy import select
 from pydantic import SecretStr
 
 from app.core.config import settings
@@ -321,3 +322,87 @@ def test_auto_detection_respects_mixed_headers_and_custom_mapping(payment_case):
                 layout="split",mapping=dict(reference="Reference",date="Date",debit="Out",credit="In"))
     result = call(path,file)
     assert result["layout"] == "split" and result["rows"][0]["amount"] == "-100"
+
+
+def test_restore_or_exclude_conflict_requires_new_preview(payment_case):
+    call, _, post = payment_case
+    body = statement(post()["account_id"])
+    preview, confirm = "statements/preview", "statements/confirm"
+    call(confirm, dict(body, preview=call(preview, body)["preview"]))
+    more = dict(body, csv_text=body["csv_text"] + f"\nR3,{day()},125,Sales,New")
+    changed = dict(more, edits={"2": {"reference": "Replacement"}, "3": {"amount": "-90"}})
+    blocked = call(preview, changed)
+    first, second, new = blocked["rows"]
+    assert first["conflict"] == "reference" and first["original_reference"] == "R1"
+    assert second["conflict"] == "changed" and Decimal(second["recorded"]["amount"]) == -80
+    assert new["status"] == "new" and len(blocked["errors"]) == 2
+    call(confirm, dict(changed, preview=blocked["preview"]), 409)
+    assert call(preview, more)["rows"][0]["status"] == "known"
+    call(preview, dict(changed, exclude_conflicts=[4]), 409)
+    call(preview, dict(changed, exclude_conflicts=[88]), 409)
+    partial = dict(changed, exclude_conflicts=[2, 3])
+    call(confirm, dict(partial, preview=blocked["preview"]), 409)
+    ready = call(preview, partial)
+    assert not ready["errors"] and [r["status"] for r in ready["rows"]] == ["excluded", "excluded", "new"]
+    request = dict(partial, preview=ready["preview"])
+    call(confirm, dict(request, closing="50555"), 409)
+    assert len(call("transactions")) == 2
+    assert call(confirm, dict(request, closing="50545")) == {"created": 1, "matched": 0, "skipped": 2}
+    receipt = call("statements/history")["items"][0]
+    assert receipt["excluded"] == [{"line": 2, "reason": "reference"}, {"line": 3, "reason": "changed"}]
+    assert receipt["corrected"] == 0 and Decimal(receipt["change"]) == 125
+    assert len(call("transactions")) == 3
+    call(confirm, request, 409)
+    assert call(preview, changed)["errors"]  # Exclusion is local to this import.
+    assert all(r["status"] == "known" for r in call(preview, more)["rows"])
+
+
+def test_conflicts_recheck_ledger_and_cannot_hide_invalid_rows(payment_case):
+    call, _, post = payment_case
+    file = statement(post()["account_id"])
+    preview, confirm = "statements/preview", "statements/confirm"
+    call(confirm, dict(file, preview=call(preview, file)["preview"]))
+    bad = dict(file, edits={"2": {"amount": "0"}}, exclude_conflicts=[2])
+    assert "nonzero" in call(preview, bad)["errors"][0]
+    call(confirm, dict(bad, preview="a"*64), 422)
+    change = dict(file, edits={"2": {"date": day(-2)}}, exclude_conflicts=[2])
+    ready = call(preview, change)
+    recorded = ready["rows"][0]["recorded"]
+    assert recorded["date"] == day()
+    call(confirm, dict(change, preview=ready["preview"]), 409)  # Nothing new.
+    call("transactions/"+str(recorded["id"]), method="DELETE", status=204)
+    call(confirm, dict(change, preview=ready["preview"]), 409)
+    row = call(preview, file)["rows"][0]
+    assert row["conflict"] == "unavailable" and row["recorded"] is None
+    assert len(call("statements/history")["items"]) == 1
+
+
+def test_history_filters_across_pages_and_legacy_receipts(workspace_client):
+    client, factory = workspace_client
+    owner, org, uid = register(client, "author@example.com", "One")
+    outside, other, _ = register(client, "other@example.com", "Two")
+    with factory.begin() as db:
+        member = db.scalar(select(Membership).filter_by(organization_id=org))
+        for i in range(14):
+            details = dict(account_id=12, account="Bank 10%" if i != 13 else "Cash",
+                           layout="signed" if i == 13 else "split", transaction_ids=[i+1],
+                           matched_ids=[], skipped=0)
+            if i == 12:
+                details["source"] = "zoho"
+            log(db, member, "Reconciled statement", details)
+
+    def history(workspace=org, headers=owner, **params):
+        result = client.get(f"/api/v1/workspaces/{workspace}/statements/history", params=params, headers=headers)
+        assert result.status_code == 200
+        return result.json()
+
+    page = history(q="ANK 10%", source="split", order="oldest")
+    ids = [event["id"] for event in page["items"]]
+    tail = history(q="bank", source="split", order="oldest", before=page["before"])
+    assert ids == sorted(ids) and len(ids) == 10 and tail["items"][0]["id"] > ids[-1]
+    assert len(tail["items"]) == 2 and tail["before"] is None
+    assert history(q="#"+str(ids[0]))["items"] == page["items"][:1]
+    assert history(q=page["items"][0]["who"])["items"]
+    assert history(q="10_")["items"] == []
+    assert len(history(source="zoho")["items"]) == len(history(source="signed")["items"]) == 1
+    assert history(workspace=other, headers=outside, q=str(ids[0]))["items"] == []

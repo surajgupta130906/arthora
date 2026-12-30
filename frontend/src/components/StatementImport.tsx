@@ -1,9 +1,11 @@
+import StatementConflicts from "./StatementConflicts";
+import { initialQuery, type Query } from "../lib/recordQuery";
 import StatementFields, { type Changes } from "./StatementFields";
 import { useRef, useState } from "react";
 import axios from "axios";
 import { ArrowRight, FileSpreadsheet } from "lucide-react";
 import { workspaceClient } from "../services/workspaceApi";
-import { keepNonMoneyEdits, missingStatementFields, statementLabels as labels, decimal, download, money, reviewTotals, units, type StatementRow } from "../lib/accounting";
+import { restoreReferences, keepNonMoneyEdits, missingStatementFields, statementLabels as labels, decimal, download, money, reviewTotals, units, type StatementRow } from "../lib/accounting";
 import { useReport } from "../lib/useReport";
 import { formatDate } from "../lib/format";
 import { ProgressButton, Skeleton } from "./MotionControls";
@@ -20,7 +22,7 @@ type Preview = {
 type Profile = {id:number;name:string;account_id:number;layout:string;mapping:Record<string,string>};
 type Account = {id:number;name:string;is_active:boolean;opening_date:string};
 export default function StatementImport({token,orgId,revision,active,refresh,go}:{
-  token:string; orgId:number; revision:number; active:boolean; refresh:()=>void; go:(page:WorkspacePage)=>void;
+  token:string; orgId:number; revision:number; active:boolean; refresh:()=>void; go:(page:WorkspacePage,query?:Query)=>void;
 }) {
   const base="/workspaces/"+orgId;
   const [retry,attempt]=useState(1);
@@ -45,6 +47,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const [edits,setEdits]=useState<Changes>({});
   const [mapping,setMapping]=useState<Record<string,string>>({});
   const [decisions,decide]=useState<Record<number,number>>({});
+  const [excluded,exclude]=useState(new Set<number>());
   const [closing,setClosing]=useState("");
   const [busy,setBusy]=useState("");
   const [error,setError]=useState("");
@@ -62,7 +65,20 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const assigned=Object.values(mapping).filter(Boolean);
   const duplicate=new Set(assigned).size!==assigned.length;
   const ready=selected && (zoho?connected===selected.id && start && end && start<=end && end<=today:file);
+  function view(id:number){
+    go("transactions",{...initialQuery("transactions"),filters:{id:String(id)}});
+  }
+  function revise(next:Changes){
+    setEdits(next); exclude(new Set()); modify(true); setError(""); inform(""); decide({});
+  }
+  function toggle(line:number){
+    const next=new Set(excluded);
+    if(next.has(line)) next.delete(line);
+    else next.add(line);
+    exclude(next); decide({}); setError("");
+  }
   function reset(){
+    exclude(new Set());
     setFormatHint(""); detect(true); inform(""); setError(""); setResult(undefined); setNotice(""); setMapping({}); setEdits({}); decide({}); modify(false);
   }
   function discard(){
@@ -114,7 +130,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
           return;
         }
         const csv_text=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
-        body={account_id:selected.id,csv_text,layout,edits,mapping:result?mapping:profile?.mapping??{}};
+        body={account_id:selected.id,csv_text,layout,edits,exclude_conflicts:[...excluded],mapping:result?mapping:profile?.mapping??{}};
       }
       const api=workspaceClient(token);
       if(!commit){
@@ -132,10 +148,11 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
         const {data}=await api.post<{created:number;matched:number;skipped:number}>(path+"/confirm",
           {...body,preview:result?.preview,decisions,closing:closing||null});
         discard();
-        setNotice("Statement reconciled · "+data.created+" added · "+data.matched+" linked · "+data.skipped+" already recorded.");
+        setNotice("Statement reconciled · "+data.created+" added · "+data.matched+" linked · "+data.skipped+" skipped.");
         refresh();
       }
     } catch(err) {
+      exclude(new Set());
       modify(true);
       const detail=axios.isAxiosError(err) && err.response?.data?.detail;
       const validation=Array.isArray(detail)?detail.map(item=>{
@@ -157,7 +174,9 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
       ["SAMPLE-02",date,...(layout==="signed"?[-2500]:[2500,""]),"Transport","Fictional delivery"],
     ]);
   }
-  const review=result && result.preview && !modified && !missing.length && !duplicate &&
+  const conflicts=result?.rows.filter(r=>r.conflict)??[];
+  const dirty=conflicts.some(row=>excluded.has(row.line)!==(row.status==="excluded"));
+  const review=!dirty && result && result.preview && !modified && !missing.length && !duplicate &&
     snapshot===revision && !result.errors.length ? result : undefined;
   const totals=review && reviewTotals(review.rows,decisions,review.balance);
   const validClosing=/^-?\d{1,15}(\.\d{1,4})?$/.test(closing);
@@ -224,8 +243,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
         <StatementFields token={token} base={base} revision={revision} busy={!!busy} start={selected?.opening_date??""}
           today={today} columns={result.columns} rows={sourceRows} mapping={mapping} edits={edits} missing={missing}
           change={(next,columns)=>{
-            setEdits(next); if(columns) setMapping(columns);
-            modify(true); setError(""); inform(""); decide({});
+            revise(next); if(columns) setMapping(columns);
           }}/>
         {duplicate && <p className="rp-amber" role="alert">A column is selected twice. Clear one selection.</p>}
         {modified && <p className="rp-amber" role="status">{missing.length?
@@ -239,6 +257,9 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
         <small>Only column names and format are saved. Custom values apply to this import only.</small>
       </div>}
       {mappingNotice && <p role="status">{mappingNotice}</p>}
+      {!zoho && !modified && conflicts.length>0 && <StatementConflicts rows={conflicts}
+        excluded={excluded} dirty={dirty} busy={!!busy} toggle={toggle} view={view}
+        restore={lines=>revise(restoreReferences(edits,lines))}/>}
       {(!zoho || !!connected) && <div className="ws-actions">
         <ProgressButton busy={busy==="preview"} pending="Checking…" disabled={!ready || !!busy} onClick={()=>submit(false)}>
           {result?"Preview again":zoho?"Preview Zoho entries":"Preview statement"}</ProgressButton>
@@ -247,7 +268,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
       </div>}
       {error && <p role="alert" className="ws-alert">{error}</p>}
       {result && snapshot!==revision && <p role="status">Records changed. Preview again before confirming.</p>}
-      {result && !modified && result.errors.length>0 && <div role="alert" className="ws-alert">
+      {result && !modified && (zoho || !conflicts.length) && result.errors.length>0 && <div role="alert" className="ws-alert">
         <b>No changes made. Resolve these issues and preview again.</b>
         <div className="report-scroll">{result.errors.map((e,i)=><p key={i}>{e}</p>)}</div></div>}
     </section>
@@ -258,8 +279,12 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
         <span><b>{row.reference}</b> · {row.category}
           {row.edited?.length && <small className="rp-amber">Edited · {row.edited.map(k=>labels[k].split(" (")[0]).join(", ")}</small>}
           <small>{formatDate(row.date)}{row.description && " · "+row.description}</small></span>
-        <span><b>{money(row.amount)}</b><small>{row.status==="known" ? "Already recorded #"+row.transaction_id :
-          row.status==="new" ? "New transaction" : "Possible match"}</small></span>
+        <span><b>{money(row.amount)}</b>
+          {row.status==="known" && row.transaction_id ?
+            <button className="ws-link known-link" onClick={()=>view(row.transaction_id!)}>Already recorded #{row.transaction_id} →</button> :
+            <small className={row.status==="excluded"?"rp-amber":""}>{row.status==="excluded"?"Excluded from this import":
+              row.status==="new"?"New transaction":"Possible match"}</small>}
+        </span>
         {row.status==="review" && <div className="ws-form"><label>Reconcile {row.reference}
           <select value={decisions[row.line]??""} disabled={!!busy} onChange={e=>decide({...decisions,[row.line]:Number(e.target.value)})}>
             <option disabled value="">Review possible matches</option>
@@ -277,7 +302,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
         {closing && <p role="status" className={diff||!validClosing?"rp-amber":"positive"}>{!validClosing?"Check the balance.":
           diff ? "Projected cash minus statement balance is "+money(decimal(diff))+". Check missing or duplicate entries.":"Projected balance matches the statement."}</p>}
       </>}
-      {totals.skipped===review.rows.length ? <p>{Object.values(decisions).includes(-1)?"Nothing to post. Skipped references may appear again.":"All rows are already reconciled."}</p> : <div className="ws-actions">
+      {totals.skipped===review.rows.length ? <p>{excluded.size?"Nothing to post. All rows were excluded or already recorded.":Object.values(decisions).includes(-1)?"Nothing to post. Skipped references may appear again.":"All rows are already reconciled."}</p> : <div className="ws-actions">
         <ProgressButton busy={busy==="confirm"} pending="Importing…" disabled={!!busy || !selected || !!totals.undecided ||
           totals.duplicate || !!(closing && (!validClosing || diff))} onClick={()=>submit(true)}>Confirm reconciliation</ProgressButton>
         <small className="ws-help">Saves new entries and links in one operation. No automatic balance corrections.</small>

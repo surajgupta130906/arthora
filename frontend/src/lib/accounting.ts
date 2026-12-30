@@ -32,13 +32,29 @@ export function download(name:string, rows:(string|number)[][]) {
 
 export type StatementRow = {
   edited?:string[]; line:number; date:string; reference:string; amount:string; category:string; description:string;
-  status:"new"|"known"|"review"; group?:string; transaction_id?:number;
+  status:"new"|"known"|"review"|"conflict"|"excluded"; group?:string; transaction_id?:number;
+  original_reference?:string;
+  conflict?:"reference"|"changed"|"unavailable";
+  recorded?:{id:number;date:string;amount:string;account_id:number}|null;
 };
+
+export function restoreReferences(edits:Record<number,Record<string,string>>,lines:number[]){
+  const next={...edits};
+  for(const line of lines){
+    const values={...next[line]};
+    delete values.reference;
+    if(Object.keys(values).length) next[line]=values;
+    else delete next[line];
+  }
+  return next;
+}
+
 export function reviewTotals(rows: StatementRow[], decisions:Record<number,number>, balance:string) {
   let additions=0, matched=0, skipped=0, undecided=0, net=0n;
   const selected=new Set<number>();
   for(const row of rows) {
-    if(row.status==="known") {skipped++;continue;}
+    if(row.status==="known" || row.status==="excluded") {skipped++;continue;}
+    if(row.status==="conflict") {undecided++;continue;}
     if(row.status==="review"){
       const choice=decisions[row.line];
       if(choice==null){undecided++;continue;}

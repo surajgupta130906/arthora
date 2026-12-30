@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { csvText, units, decimal, money, reviewTotals, keepNonMoneyEdits, missingStatementFields } from "../src/lib/accounting.ts";
+import { csvText, units, decimal, money, reviewTotals, restoreReferences, keepNonMoneyEdits, missingStatementFields } from "../src/lib/accounting.ts";
 
 test("statement arithmetic preserves four decimals and Indian groupings",()=>{
   for(const v of ["0.0000","-0.0001","123456789012345.1234"]) assert.equal(decimal(units(v)),v);
@@ -36,4 +36,18 @@ test("incoming rows need no manual debit and outgoing rows need no manual credit
   const rows=[{line:2},{line:3}],edits={2:{date:"2026-12-25",credit:"12500"},3:{date:"2026-12-27",debit:"2500"}};
   assert.deepEqual(missingStatementFields(["date","debit","credit"],rows,edits),[]);
   assert.deepEqual(missingStatementFields(["reference","date","debit"],rows,{2:edits[2]}),["reference","date","debit"]);
+});
+
+test("restoring bank references preserves other edits and removes empty changes",()=>{
+  const original={2:{reference:"override",amount:"80"},3:{reference:"other"},4:{date:"2026-12-25"}};
+  assert.deepEqual(restoreReferences(original,[2,3]),{2:{amount:"80"},4:{date:"2026-12-25"}});
+  assert.equal(original[2].reference,"override");
+});
+
+test("conflicts block confirmation and exclusions do not affect cash",()=>{
+  const rows=[{status:"conflict",line:2,amount:"100"},{status:"new",line:3,amount:"-20"}];
+  assert.equal(reviewTotals(rows,{},"500").undecided,1);
+  rows[0].status="excluded";
+  assert.deepEqual(reviewTotals(rows,{},"500"),{additions:1,matched:0,skipped:1,undecided:0,
+    duplicate:false,net:"-20.0000",after:"480.0000"});
 });

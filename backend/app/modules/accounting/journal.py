@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 
 from app.modules.auth.models import User
 from app.modules.budgets.models import WorkspaceEvent
@@ -66,12 +66,28 @@ def remove_mapping(db, member, profile_id):
     commit(db)
 
 
-def receipts(db, org, before):
+def receipts(db, org, before, *, q="", source="all", order="newest"):
+    event_id = WorkspaceEvent.id
+    detail = WorkspaceEvent.detail
     stmt = select(WorkspaceEvent, User.full_name).join(User, User.id == WorkspaceEvent.user_id).where(
         WorkspaceEvent.organization_id == org, WorkspaceEvent.action == "Reconciled statement")
+    if q:
+        number = q.removeprefix("#")
+        if number.isdecimal() and int(number) < 2**63:
+            stmt = stmt.where(event_id == int(number))
+        else:
+            stmt = stmt.where(or_(User.full_name.icontains(q, autoescape=True),
+                                  detail["account"].as_string().icontains(q, autoescape=True)))
+    if source != "all":
+        # Receipts predating provider support have no source field.
+        origin = func.coalesce(detail["source"].as_string(), "csv")
+        stmt = stmt.where(origin == ("zoho" if source == "zoho" else "csv"))
+        if source != "zoho":
+            stmt = stmt.where(detail["layout"].as_string() == source)
+    newest = order == "newest"
     if before:
-        stmt = stmt.where(WorkspaceEvent.id < before)
-    records = db.execute(stmt.order_by(WorkspaceEvent.id.desc()).limit(11)).all()
+        stmt = stmt.where(event_id < before if newest else event_id > before)
+    records = db.execute(stmt.order_by(event_id.desc() if newest else event_id.asc()).limit(11)).all()
     items = []
     for event, who in records[:10]:
         detail = event.detail
@@ -79,6 +95,7 @@ def receipts(db, org, before):
             account_id=detail["account_id"], account=detail.get("account"),
             source=detail.get("source", "csv"), layout=detail["layout"],
             created=len(detail["transaction_ids"]), matched=len(detail["matched_ids"]),
+            excluded=detail.get("excluded_rows", []), corrected=len(detail.get("corrected_rows", [])),
             skipped=detail["skipped"], change=detail.get("change"), after=detail.get("after"),
             checked=detail.get("checked", False)))
     return {"items": items, "before": items[-1]["id"] if len(records) > 10 else None}

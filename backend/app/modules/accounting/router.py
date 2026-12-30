@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -54,9 +55,12 @@ def delete_mapping(profile_id: int, member: Membership = Depends(writable_worksp
 
 
 @router.get("/statements/history")
-def import_history(before: int | None = Query(None, gt=0), member: Membership = Depends(workspace_member),
+def import_history(before: int | None = Query(None, gt=0), q: str = Query("", max_length=100),
+                   source: Literal["all", "signed", "split", "zoho"] = "all",
+                   order: Literal["newest", "oldest"] = "newest",
+                   member: Membership = Depends(workspace_member),
                    db: Session = Depends(get_db)):
-    return journal.receipts(db, member.organization_id, before)
+    return journal.receipts(db, member.organization_id, before, q=q.strip(), source=source, order=order)
 
 
 @router.get("/statements/history/{event_id}")

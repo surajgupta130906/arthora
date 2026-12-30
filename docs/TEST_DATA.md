@@ -620,3 +620,53 @@ workspace if running the original 6.1 checklist with unedited amounts.
 4. Switch to the wrong amount format manually and preview. Check that
    the missing columns are explained and confirmation is unavailable.
    Switch back to **Signed** and preview again. Both dates should remain.
+
+## Iteration 6.2
+
+Stop the local servers and save any local changes. From the existing repo,
+run these PowerShell commands for the first checkout.
+
+```powershell
+Set-Location "$HOME\Projects\working-capital-engine"
+git status --short
+git fetch origin
+git switch --track origin/feature/iteration-6-2
+```
+
+If the branch already exists, switch to it and run `git pull --ff-only`.
+Use the same local database and server commands as [6.1](ITERATION_6_1.md#local-update-on-windows).
+There are no new migrations or dependencies. Use a fictional workspace only.
+
+### Test conflict recovery
+
+Use the 6.1 test workspace after importing the original `01-monthly.csv`
+once, before editing its transactions or adding the parking expense.
+Current account should have ₹58,000 and total cash should be ₹80,000.
+
+1. Preview the original file again. Change both bank references to fresh
+   values in the editor and preview. Open a linked transaction, then go
+   back. Restore both original references and preview again. Both rows
+   should be recognised. Nothing is posted.
+2. Choose Current account and preview [09-mixed-conflicts.csv](test-data/09-mixed-conflicts.csv).
+   The receipt of ₹12,500 is known. Row 3 shows ₹2,700 out versus ₹2,500
+   in the ledger. Check that confirmation is unavailable.
+3. Choose **Exclude row 3**, then **Preview again**. The only new movement
+   is ₹425. Check the projected balance of ₹58,425. Undoing the exclusion
+   must hide confirmation. Editing fields clears exclusions. Only CSV
+   reference conflicts can be excluded. Invalid amounts, dates, missing
+   fields and repeated references in a file still block the batch.
+4. **Stop here to keep the original 6.1 balances for Tests 8–11.** In a
+   separate fictional run, confirm the exclusion after previewing again.
+   Expect one addition, two skipped including one exclusion, ₹58,425 in
+   Current account and ₹80,425 overall. Replaying the file still flags
+   row 3 and recognises the ₹425. No permanent ignore rule is created.
+
+### Test history
+
+Check **Import history**. Search for part of the account name, the person
+who imported it, or an exact batch number such as `#123`. Filter by source
+and try both sort orders. Open the mixed batch and verify its excluded row
+and reason. Edit or delete a fictional imported transaction and revisit its
+receipt. Toggle **Show changed or unavailable only** and **Show all entries**.
+The original snapshot and closing balance should stay intact. Historical
+receipts without snapshots can only show the information originally stored.
