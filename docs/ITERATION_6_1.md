@@ -49,6 +49,12 @@ npm run dev
 
 Open **Reports & imports → Import statement** in a writable workspace.
 Choose one active INR account. Preview the file and check the mapping.
+The preview shows up to three source rows and highlights missing fields.
+Use a UTF-8 file with comma, semicolon or tab separators. The test kit's
+**Bank code** column is recognised as a fallback unique reference. In a real
+statement use a stable per-transaction identifier such as a UTR. To reassign
+a column, clear the existing selection before choosing it in another field.
+After a change, choose **Preview again** before saving or confirming.
 Give it a name and select **Save mapping**. This saves the headings and
 amount format without posting any transactions. Choose the saved mapping
 on the same account for the next file. Renamed columns need another preview.

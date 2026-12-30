@@ -574,9 +574,11 @@ a statement posts ledger entries. Use the sample only for testing.
 Use a fresh fictional workspace from [Start here](#start-here). No Zoho account is needed.
 
 1. In **Reports & imports → Import statement**, select the current account.
-   Download the example and rename the Reference header to Bank code. Preview,
-   select Bank code as the unique reference, and preview again. Save a mapping
-   named Monthly bank. Cash must still be ₹70,000 across the workspace.
+   Use 01-monthly.csv or download the example and rename Reference to Bank code.
+   On the first preview verify that Bank code is selected as Unique reference,
+   the two sample rows are visible and the review shows ₹12,500 and −₹2,500.
+   Columns already assigned elsewhere should be disabled. Save the mapping as
+   Monthly bank. Cash must still be ₹70,000 across the workspace.
 2. Switch accounts and check that Monthly bank disappears. Switch back, select
    it and load the same CSV. The two rows add ₹10,000 to the selected account.
    Enter a wrong balance and check that confirmation is disabled. Enter the

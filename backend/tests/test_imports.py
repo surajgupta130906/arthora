@@ -179,3 +179,43 @@ def test_zoho_rejects_non_owner_and_hidden_foreign_profiles(workspace_client, mo
     assert client.get(outside+"mappings", headers=manager).json() == []
     assert client.post(outside+"mappings", headers=manager, json=mapping(aid)).status_code == 404
     assert client.delete(outside+"mappings/"+str(key), headers=manager).status_code == 404
+
+
+@pytest.mark.parametrize("separator,marker", [(",", ""), (";", "sep=;\r\n"), ("\t", ""), (";", "")])
+def test_monthly_kit_preview_without_manual_mapping(payment_case, separator, marker):
+    call, _, post = payment_case
+    csv = (f"Bank code,Date,Amount,Category,Description\r\n"
+           f"QA61-IN,{day()},12500,Sales,Stationery order\r\n"
+           f"QA61-OUT,{day()},-2500,Transport,Local delivery\r\n")
+    file = statement(post()["account_id"], "\ufeff" + marker + csv.replace(",", separator))
+    result = call("statements/preview", file)
+    assert not result["errors"] and result["mapping"]["reference"] == "Bank code"
+    assert result["sample"][0][0] == "QA61-IN"
+    assert [row["amount"] for row in result["rows"]] == ["12500", "-2500"]
+    assert not call("transactions")
+    # The browser returns the detected columns on confirmation.
+    call("statements/confirm", dict(file, preview=result["preview"], mapping=result["mapping"]))
+    assert call("dashboard")["available_cash"] == 60000
+
+
+def test_incomplete_and_duplicate_mapping_keep_sample_and_block_posting(payment_case):
+    call, _, post = payment_case
+    file = statement(post()["account_id"], f"Code,Date,Amount\nA12,{day()},15")
+    r = call("statements/preview", file)
+    assert "Unique reference" in r["errors"][0] and r["sample"][0][0] == "A12"
+    duplicate = dict(file, mapping=dict(r["mapping"], reference="Amount"))
+    result = call("statements/preview", duplicate)
+    assert "twice" in result["errors"][0] and result["sample"] == r["sample"]
+    assert "preview" not in result
+    call("statements/confirm", dict(duplicate, preview="0"*64), 422)
+    split = call("statements/preview", dict(file, layout="split"))
+    assert "Signed" in split["errors"][-1]
+    assert not call("transactions")
+
+
+def test_explicit_transaction_identifier_precedes_bank_code(payment_case):
+    call, _, post = payment_case
+    file = statement(post()["account_id"], f'Bank code,UTR,Date,Amount\nABC,UTR123,{day()},"1,000.00"')
+    result = call("statements/preview", file)
+    assert result["rows"][0]["reference"] == "UTR123"
+    assert result["rows"][0]["amount"] == "1000.00"

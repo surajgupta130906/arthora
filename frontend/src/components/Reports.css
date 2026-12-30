@@ -67,3 +67,8 @@
  .reports .report-actions > [aria-label="Report type"] button { padding:10px 4px; white-space:normal; }
 }
 @media print { .reports .import-history { display:none!important; } }
+.reports .csv-sample { min-width:0; border:1px solid var(--border); border-radius:12px; padding:14px; margin:12px 0; }
+.reports .csv-sample h3 { font-size:16px; margin:0 0 4px; }
+.reports .csv-sample :is(th,td) { text-align:left; padding:9px 12px; min-width:112px; max-width:260px; }
+.reports .csv-sample th { background:var(--tint); }
+.statement select[aria-invalid=true] { border-color:var(--gold); }

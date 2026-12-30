@@ -11,7 +11,7 @@ import type { WorkspacePage } from "./workspaceNavigation";
 const businessDate=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Kolkata"});
 
 type Preview = {
-  columns:string[]; mapping:Record<string,string>; errors:string[]; rows:StatementRow[];
+  columns:string[]; sample?:string[][]; mapping:Record<string,string>; errors:string[]; rows:StatementRow[];
   balance:string; preview:string; matches:Record<string,{id:number;category:string;description:string;linked:boolean}[]>;
 };
 type Profile = {id:number;name:string;account_id:number;layout:string;mapping:Record<string,string>};
@@ -53,6 +53,9 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const choices=profiles?.data?.filter(p=>p.account_id===Number(account)) ?? [];
   const profile=choices.find(p=>p.id===Number(profileId));
   const connected=connection?.data?.account_id;
+  const missing=!zoho && result ? Object.keys(result.mapping).filter(k=>!["category","description"].includes(k) && !mapping[k]) : [];
+  const assigned=Object.values(mapping).filter(Boolean);
+  const duplicate=new Set(assigned).size!==assigned.length;
   const ready=selected && (zoho?connected===selected.id && start && end && start<=end && end<=today:file);
   function reset(){
     inform(""); setError(""); setResult(undefined); setNotice(""); setMapping({}); decide({}); modify(false);
@@ -94,7 +97,10 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
       if(zoho){
         body={account_id:selected.id,start,end};
       }else{
-        if(!file || file.size>1000000) throw new Error("Select a UTF-8 CSV under 1 MB.");
+        if(!file || !file.size || file.size>1000000){
+          setError(file?.size?"Select a CSV up to 1 MB.":"This file is empty. Choose a CSV with a header and data rows.");
+          return;
+        }
         const csv_text=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
         body={account_id:selected.id,csv_text,layout,mapping:result?mapping:profile?.mapping??{}};
       }
@@ -112,9 +118,15 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
     } catch(err) {
       modify(true);
       const detail=axios.isAxiosError(err) && err.response?.data?.detail;
-      setError(typeof detail==="string" ? detail : axios.isAxiosError(err) ?
+      const validation=Array.isArray(detail)?detail.map(item=>{
+        const field=item.loc?.[1];
+        const name=({account_id:"Destination account",csv_text:"CSV file",layout:"Amount format",
+          mapping:"Column mapping",closing:"Statement balance"} as Record<string,string>)[field]??"Statement";
+        return name+" · "+item.msg;
+      }).join(" "):"";
+      setError(typeof detail==="string" ? detail : validation || (axios.isAxiosError(err) ?
         "Couldn’t verify this request. Check the ledger and preview again before retrying." :
-        "Use a UTF-8 CSV file up to 1 MB.");
+        "Use a UTF-8 CSV file up to 1 MB."));
     } finally { setBusy(""); }
   }
   function template(){
@@ -142,7 +154,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
       {zoho ? <p className="ws-help">{!connection?"Checking connection…":!connection.data?"Couldn’t check the Zoho connection.":!connected?
         "No connection available. The workspace owner can enable read access in the server settings. You can still use a CSV file.":
         "Owner access · Reads up to 31 days from the configured INR bank or cash account. Confirming checks Zoho again and posts only in Arthora."}</p> :
-      <p className="ws-help">Use a bank or accounting export for one INR account. Each row needs a unique reference and a date in DD/MM/YYYY or YYYY-MM-DD. Up to 1,000 rows and 1 MB. Use the example only in a test workspace.</p>}
+      <p className="ws-help">Use a comma, semicolon or tab-separated export for one INR account. Each row needs a unique reference and a date in DD/MM/YYYY or YYYY-MM-DD. Up to 1,000 rows and 1 MB. Use the example only in a test workspace.</p>}
       {zoho && !connected ? <p className="ws-help"><a href="https://github.com/surajgupta130906/arthora/blob/feature/iteration-6-1/docs/ITERATION_6_1.md#zoho-books-india" target="_blank" rel="noreferrer" className="ws-link">Connection guide ↗</a> · Keep credentials on the server.</p> : !accounts ? <Skeleton kind="search" label="Loading accounts…"/> : !accounts.data ?
         <button className="ws-link" onClick={()=>attempt(n=>n+1)}>Reload accounts</button> :
         !candidates.length ? <button className="ws-link" onClick={()=>go("accounts")}>Create or activate an account first →</button> :
@@ -171,12 +183,31 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
         {profile && <small>If headings have changed, choose automatic detection and map the new columns.</small>}
       </div>}
       {!zoho && profiles && !profiles.data && <button className="ws-link" onClick={()=>reload(n=>n+1)}>Reload saved mappings</button>}
-      {!zoho && result && <div className="ws-form">
-        <p className="ws-help">Check each column. After a change, preview the file again. An empty category becomes Uncategorised.</p>
-        {Object.keys(result.mapping).map(field=><label key={field}>{labels[field]}<select disabled={!!busy}
-          value={mapping[field]} onChange={e=>{setMapping({...mapping,[field]:e.target.value});modify(true);setError("");}}>
-          <option value="">Choose column</option>{result.columns.map(h=><option key={h}>{h}</option>)}</select></label>)}
-      </div>}
+      {!zoho && result && <>
+        {!!result.sample?.length && <div className="csv-sample">
+          <h3>File preview · {result.columns.length} columns</h3>
+          <p className="ws-help">First {result.sample.length===1?"data row":result.sample.length+" data rows"} from {file?.name}. Nothing has been posted.</p>
+          <div className="report-scroll" role="region" aria-label="CSV sample" tabIndex={0}>
+            <table><thead><tr>{result.columns.map(h=><th scope="col" key={h}>{h}</th>)}</tr></thead>
+              <tbody>{result.sample.map((cells,i)=><tr key={i}>{result.columns.map((h,j)=>
+                <td key={h}>{cells[j]||"—"}</td>)}</tr>)}</tbody>
+            </table>
+          </div>
+        </div>}
+        <p className="ws-help">Use each column once. The reference must identify one transaction. To reassign a column, clear its current selection first.</p>
+        <div className="ws-form">
+          {Object.keys(result.mapping).map(field=><label key={field}>{labels[field]}<select disabled={!!busy}
+            aria-invalid={missing.includes(field)} value={mapping[field]} onChange={e=>{
+              setMapping({...mapping,[field]:e.target.value});modify(true);setError("");
+            }}>
+            <option value="">Choose column</option>{result.columns.map(h=>
+              <option key={h} disabled={mapping[field]!==h && assigned.includes(h)}>{h}</option>)}</select></label>)}
+        </div>
+        {duplicate && <p className="rp-amber" role="alert">A column is selected twice. Clear one selection.</p>}
+        {modified && <p className="rp-amber" role="status">{missing.length?
+          "Choose columns for "+missing.map(k=>labels[k]).join(", ")+".":"Choose Preview again to check the updated columns."}</p>}
+        {review && <p className="ws-help" role="status">Extracted {review.rows.length} {review.rows.length===1?"transaction":"transactions"}. Review the amounts below before confirming.</p>}
+      </>}
       {!zoho && review && <div className="ws-form mapping-tools">
         <label>Save this mapping as<input value={profileName} maxLength={60} disabled={!!busy}
           placeholder="e.g. Monthly bank export" onChange={e=>rename(e.target.value)}/></label>
@@ -185,7 +216,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
       </div>}
       {mappingNotice && <p role="status">{mappingNotice}</p>}
       {(!zoho || !!connected) && <div className="ws-actions">
-        <ProgressButton busy={busy==="preview"} pending="Checking…" disabled={!ready || !!busy} onClick={()=>submit(false)}>
+        <ProgressButton busy={busy==="preview"} pending="Checking…" disabled={!ready || !!busy || !!missing.length || duplicate} onClick={()=>submit(false)}>
           {result?"Preview again":zoho?"Preview Zoho entries":"Preview statement"}</ProgressButton>
         {file && <button className="ws-link" disabled={!!busy} onClick={discard}>Clear file · {file.name}</button>}
         <small className="ws-help">{zoho?"Preview reads Zoho without posting transactions.":"Preview sends the file to your Arthora server. It does not post transactions."}</small>

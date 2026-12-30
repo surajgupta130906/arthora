@@ -74,33 +74,78 @@ def split(row):
 ADAPTERS = {"signed": (signed, ["amount"]), "split": (split, ["debit", "credit"])}
 
 
+def statement_reader(text):
+    stream = StringIO(text.lstrip("\ufeff \t\r\n"), newline="")
+    first = stream.readline()
+    marker = re.fullmatch(r"sep=([,;\t])", first.rstrip("\r\n"), re.IGNORECASE)
+    if marker:
+        delimiter = marker[1]
+    else:
+        stream.seek(0)
+        # Infer only from the header. Amounts may contain grouping commas.
+        delimiter = ","
+        for candidate in (",", ";", "\t"):
+            try:
+                if len(next(csv.reader([first], delimiter=candidate, strict=True))) > 1:
+                    delimiter = candidate
+                    break
+            except csv.Error:
+                continue
+    return csv.reader(stream, delimiter=delimiter, strict=True)
+
+
+def detect_columns(fields, headers):
+    normalized = {h: re.sub("[^a-z0-9]", "", h.lower()) for h in headers}
+    mapping = {k: next((h for h in headers if normalized[h] in ALIASES[k]), "") for k in fields}
+    # Prefer a transaction identifier over a bank code when both are present.
+    if not mapping["reference"]:
+        mapping["reference"] = next((h for h in headers if normalized[h] == "bankcode"), "")
+    return mapping
+
+
 def read_statement(payload, account):
     convert, money_fields = ADAPTERS[payload.layout]
     fields = ["reference", "date", *money_fields, "category", "description"]
-    reader = csv.reader(StringIO(payload.csv_text.lstrip("\ufeff"), newline=""), strict=True)
+    reader = statement_reader(payload.csv_text)
     try:
         headers = [h.strip() for h in next(reader, [])]
+        if len(headers) == 1:
+            raise HTTPException(422, "Only one column found. Export as CSV with comma, semicolon or tab separators.")
         if not headers or len(headers) > 80 or any(not h or len(h) > 120 for h in headers) or len(set(headers)) != len(headers):
             raise HTTPException(422, "Use a CSV header with unique, non-empty column names.")
-        mapping = payload.mapping or {k: next((h for h in headers if re.sub("[^a-z0-9]", "", h.lower())
-                                                in ALIASES[k]), "") for k in fields}
+        mapping = payload.mapping or detect_columns(fields, headers)
+        if set(mapping) - set(fields):
+            raise HTTPException(422, "The mapping does not match the amount format. Reset the mapping and preview again.")
         used = [h for h in mapping.values() if h]
-        if set(mapping) - set(fields) or len(used) != len(set(used)):
-            raise HTTPException(422, "Choose a different source column for each field.")
-        response = {"columns": headers, "mapping": mapping, "rows": [], "errors": []}
+        mapping = {k: mapping.get(k) if mapping.get(k) in headers else "" for k in fields}
+        response = {"columns": headers, "mapping": mapping, "rows": [], "errors": [], "sample": []}
         if set(used) - set(headers):
-            response["mapping"] = {k: mapping.get(k) if mapping.get(k) in headers else "" for k in fields}
             response["errors"].append("Column names changed. Check the missing fields and preview again.")
-            return response
-        if any(not mapping.get(k) for k in fields[:-2]):
-            response["errors"].append("Choose columns for the required fields, then preview again.")
-            return response
+        if len(used) != len(set(used)):
+            response["errors"].append("A column is selected twice. Choose a different column for each field.")
+        missing = [k for k in fields[:-2] if not mapping[k]]
+        if missing:
+            names = {"reference": "Unique reference", "date": "Date", "amount": "Signed amount",
+                     "debit": "Debit", "credit": "Credit"}
+            response["errors"].append("Choose columns for " + ", ".join(names[k] for k in missing) + ".")
+            other = "split" if payload.layout == "signed" else "signed"
+            alternatives = ADAPTERS[other][1]
+            detected = detect_columns(["reference", *alternatives], headers)
+            if set(missing).intersection(money_fields) and all(detected[k] for k in alternatives):
+                hint = "Debit and credit columns" if other == "split" else "Signed"
+                response["errors"].append(f"Try {hint} under Amount format.")
+        incomplete = bool(response["errors"])
         seen = set()
         today = business_today()
         for line, cells in enumerate(reader, 2):
             if line > 1001:
                 raise HTTPException(422, "Split files into at most 1,000 rows.")
             if not cells:
+                continue
+            # Give the user visible evidence even before all required fields are mapped.
+            if len(response["sample"]) < 3:
+                response["sample"].append([v[:100] for v in cells[:len(headers)]])
+            if incomplete:
                 continue
             try:
                 if len(cells) != len(headers):
