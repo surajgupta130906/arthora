@@ -86,7 +86,7 @@ function Finder({ go, insight, token, orgId, revision, demo, trigger, close }: P
   const records = demo ?? (data?.revision === revision ? data.rows : undefined);
   const shortcuts = [
     ...reports.map(r => ({...r, run: () => insight(r.label)})),
-    ...workspaceNavigation.map(r => ({...r, tags: r.id === "Decision Lab" ? "what if simulate" : r.id,
+    ...workspaceNavigation.map(r => ({...r, tags: r.id === "Decision Lab" ? "what if simulate" : r.id === "Reports" ? "accounting csv ledger statement reconciliation outstanding export aging" : r.id,
       run: () => go(r.id)})),
   ].filter(item => (item.label + " " + item.tags).toLowerCase().includes(query));
   const matches = query && records ? kinds.map(kind => {

@@ -11,6 +11,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.dates import business_today
+from app.modules.accounting.router import router as accounting_router
 from app.modules.budgets.variance import monthly_variance
 from app.modules.intelligence.models import RiskModel, RiskPrediction  # Register workspace tables.
 from app.database.session import get_db
@@ -30,6 +31,7 @@ router = APIRouter(prefix="/api/v1/workspaces/{org_id}", tags=["Workspace record
 router.include_router(categories_router)
 router.include_router(operations.router)
 router.include_router(series.router)
+router.include_router(accounting_router)
 
 
 class Record(BaseModel):

@@ -537,3 +537,34 @@ Use a fresh full QA workspace. Complete the earlier checks before saving bills.
    success or failure. Check the same feedback on sign-in and saving.
 7. Enable reduced motion and repeat. Search, selection and progress should
    remain legible with no moving highlights, tilted cards or shimmer.
+
+## Iteration 6
+
+Use a fresh fictional workspace from [Start here](#start-here). Confirming
+a statement posts ledger entries. Use the sample only for testing.
+
+1. Open **Reports & imports → Cash report** for all accounts through today.
+   The seeded closing cash is ₹70,000. Change the account and dates. Compare
+   Summary CSV, Ledger CSV and print preview with the selected report.
+2. Open **Outstanding**. Check both **To collect** and **To pay**. Open a
+   row and go back. Partially settle one invoice in a separate test workspace
+   and verify only the remaining amount appears.
+3. Choose **Import statement**, select the current account, download the
+   signed example CSV and preview it. The sample has ₹12,500 in and ₹2,500
+   out. Verify a ₹10,000 increase for this account. Preview alone leaves
+   the ledger unchanged. Enter a different closing balance and confirm
+   the button is disabled. Clear it or enter the projected account balance.
+4. Confirm once. Check two new transactions, the activity entry and
+   ₹80,000 closing cash across all accounts. Preview the same file again.
+   Both references should be skipped. Change the amount on one of those
+   references and expect an error with no new posting.
+5. Download the debit/credit example and keep the same references.
+   Rename Reference to My ID and map it manually. Preview again.
+   Both transactions should still be recognised across formats.
+6. Record a ₹725 outflow today in the same account. Preview a new CSV
+   containing only that debit with a fresh reference. Select the matching
+   transaction, confirm and check that cash stays at ₹79,275. Importing the
+   same file again should skip it.
+7. A future date, repeated reference, or nonzero debit and credit on one
+   line must prevent the whole file from posting. Check the public demo
+   shows both reports and hides the statement import tab.

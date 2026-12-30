@@ -1,0 +1,52 @@
+// The API returns fixed-point strings. Use the ledger's four decimal places
+// throughout statement reconciliation and filtered totals.
+export function units(value:string) {
+  const [whole, part=""] = value.replace(/^-/, "").split(".");
+  return BigInt(whole + part.padEnd(4, "0")) * (value.startsWith("-") ? -1n : 1n);
+}
+export function decimal(n:bigint) {
+  const digits = (n<0n ? -n : n).toString().padStart(5,"0");
+  return (n<0n ? "-" : "") + digits.slice(0,-4) + "." + digits.slice(-4);
+}
+export function money(value:string) {
+  const [whole, part] = decimal(units(value)).split(".");
+  return (whole.startsWith("-") ? "−" : "") + "₹" + BigInt(whole.replace("-","")).toLocaleString("en-IN") +
+    "." + part.slice(0,2) + part.slice(2).replace(/0+$/,"");
+}
+
+export function csvText(rows:(string|number)[][]) {
+  return "\uFEFF" + rows.map(row => row.map(cell => {
+    if (typeof cell === "number") return String(cell);
+    const protect = /^\s*[=+@-]/u.test(cell) && !/^-\d+(\.\d+)?$/.test(cell);
+    return '"' + (protect ? "'" : "") + cell.replaceAll('"','""') + '"';
+  }).join(",")).join("\r\n") + "\r\n";
+}
+export function download(name:string, rows:(string|number)[][]) {
+  const url = URL.createObjectURL(new Blob([csvText(rows)], {type:"text/csv;charset=utf-8"}));
+  const a = document.createElement("a");
+  a.href=url;
+  a.download="Arthora-"+name+".csv";
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 1000);
+}
+
+export type StatementRow = {
+  line:number; date:string; reference:string; amount:string; category:string; description:string;
+  status:"new"|"known"|"review"; group?:string; transaction_id?:number;
+};
+export function reviewTotals(rows: StatementRow[], decisions:Record<number,number>, balance:string) {
+  let additions=0, matched=0, skipped=0, undecided=0, net=0n;
+  const selected=new Set<number>();
+  for(const row of rows) {
+    if(row.status==="known") {skipped++;continue;}
+    if(row.status==="review"){
+      const choice=decisions[row.line];
+      if(choice==null){undecided++;continue;}
+      if(choice>0){matched++;selected.add(choice);continue;}
+    }
+    additions++;
+    net+=units(row.amount);
+  }
+  return {additions,matched,skipped,undecided,duplicate:selected.size!==matched,
+    net:decimal(net),after:decimal(units(balance)+net)};
+}

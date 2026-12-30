@@ -5,6 +5,19 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 6 · Reports and statement reconciliation
+
+Branch `feature/iteration-6` follows 5.6. [Update the local schema](ITERATION_6.md)
+from `c518af09e326` to `d604f8ab72c1` for the statement reference table.
+
+- Cash by account and date, category totals, ledger export, unpaid customer
+  invoices and bills by age. CSV and print views follow the selected filters.
+- Two file formats, column mapping, validation, account-specific duplicate
+  checks, manual linking and optional balance comparison. Existing transaction
+  import and settlement workflows remain available.
+- [Manual checks](TEST_DATA.md#iteration-6) use fictional records.
+  The public demo supports reports only. No hosting or provider changes.
+
 ## Iteration 5.6 · Interface feedback
 
 Branch `feature/iteration-5-6` follows 5.5. No additional dependency, API,
@@ -337,7 +350,7 @@ receipts. These results do not validate performance for real businesses.
 ## Remaining work
 1. Validate with permissioned, representative histories, including overdue
    and unpaid invoices, and operate the worker in the deployment environment.
-2. Complete accounting connectors with secure credential handling.
+2. Choose a live accounting provider and test sync, credential storage, retries and rate limits in its sandbox.
 3. Harden authentication, rate limiting, session cleanup and production security.
 4. Run deployment and hosted integration tests; document
    setup, operating limits and recovery procedures.

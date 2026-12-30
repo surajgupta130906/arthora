@@ -1,3 +1,4 @@
+from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -161,3 +162,15 @@ def intelligence(db: Session = Depends(get_db)):
     return demo_intelligence(
         business_today(), opening, events, get_expected_payments(db, organization.id)
     )
+
+
+@router.get("/reports/cash")
+def cash(start: date, end: date, account_id: int | None = None, db: Session = Depends(get_db)):
+    from app.modules.accounting.reports import cash_report
+    return cash_report(db, get_demo_org(db).id, start, end, account_id)
+
+
+@router.get("/reports/outstanding")
+def outstanding(db: Session = Depends(get_db)):
+    from app.modules.accounting.reports import open_items
+    return open_items(db, get_demo_org(db).id)

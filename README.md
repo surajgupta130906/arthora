@@ -6,12 +6,21 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Iteration 6 · Reports and statement reconciliation
+
+Use branch `feature/iteration-6`. Back up the local database and apply
+[the Windows update](docs/ITERATION_6.md#local-update-on-windows) before importing.
+The new revision is `d604f8ab72c1`. No new packages are required from 5.6.
+
+- Open **Reports & imports** for cash by account, period and category.
+  Check overdue invoices and bills, export CSVs or print the selected report.
+- In a writable workspace, preview a signed or debit/credit statement.
+  Map the columns, check possible matches and compare the projected closing
+  balance before saving. [Test with fictional records](docs/TEST_DATA.md#iteration-6).
+- Accounting connections currently use files. Automatic provider sync remains open.
+
 ## Iteration 5.6 · Workspace navigation and feedback
 
-Use branch `feature/iteration-5-6`. This update uses the existing
-Iteration 5 schema. If still on Iteration 4.5, stop the API and
-[back up and migrate your local database](docs/ITERATION_5.md#local-update-on-windows)
-to `c518af09e326` for saved predictions.
 Start both servers. The demo and signed-in workspace share a cash overview.
 
 - Search opens from the toolbar or **Ctrl+K**. Use the arrow keys, Enter

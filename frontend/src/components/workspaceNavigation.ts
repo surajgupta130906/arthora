@@ -1,6 +1,6 @@
 import {
   ArrowDownLeft, BarChart3, CalendarDays, ChartNoAxesCombined, FlaskConical,
-  LayoutDashboard, ReceiptText, Settings, Wallet,
+  FileSpreadsheet, LayoutDashboard, ReceiptText, Settings, Wallet,
 } from "lucide-react";
 
 export const workspaceNavigation = [
@@ -12,6 +12,7 @@ export const workspaceNavigation = [
   { id: "Forecast", label: "Cash forecast", icon: ChartNoAxesCombined },
   { id: "Decision Lab", label: "Decision Lab", icon: FlaskConical },
   { id: "Insights", label: "Insights", icon: BarChart3 },
+  { id: "Reports", label: "Reports & imports", icon: FileSpreadsheet },
   { id: "Profile", label: "Profile", icon: Settings },
 ] as const;
 

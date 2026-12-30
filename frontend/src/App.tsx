@@ -1,3 +1,4 @@
+import Reports from "./components/Reports";
 import { ProgressButton, Skeleton, ThemeToggle } from "./components/MotionControls";
 import { useLandingMotion } from "./lib/landingMotion";
 import Preview from "./components/Preview";
@@ -57,6 +58,7 @@ type Page =
   | "Decision Lab"
   | "Cash accounts"
   | "Insights"
+  | "Reports"
   | "Profile";
 
 const demoPages: Record<WorkspacePage, Page> = {
@@ -68,6 +70,7 @@ const demoPages: Record<WorkspacePage, Page> = {
   Forecast: "Forecast",
   "Decision Lab": "Decision Lab",
   Insights: "Insights",
+  Reports: "Reports",
   Profile: "Profile",
 };
 const navigation = workspaceNavigation.map(item => ({
@@ -549,6 +552,10 @@ export default function App() {
                   <h1>Business insights</h1><p>Explore spending patterns and payment risk.</p></div></section>
                 <Insights view={insightView} setView={switchInsight}
                   reviewPayment={item => navigate("Decision Lab", undefined, item)} revision={demoRevision} dark={dark} onNavigate={(target, query) => navigate(demoPages[target], query)} />
+              </>)}
+              {renderSection("Reports", <>
+                <section className="page-heading"><h1>Reports</h1></section>
+                <Reports name="Sharma Enterprises · Demo" revision={demoRevision} go={(target,query)=>navigate(demoPages[target],query)}/>
               </>)}
               {renderSection("Profile", <>
                 <section className="page-heading"><div><div className="eyebrow">WORKSPACE SETTINGS</div>
