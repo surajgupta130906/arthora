@@ -219,3 +219,55 @@ def test_explicit_transaction_identifier_precedes_bank_code(payment_case):
     result = call("statements/preview", file)
     assert result["rows"][0]["reference"] == "UTR123"
     assert result["rows"][0]["amount"] == "1000.00"
+
+
+def test_statement_edits_preserve_file_and_require_fresh_confirmation(payment_case):
+    call, _, post = payment_case
+    body = statement(post()["account_id"])
+    preview = call("statements/preview", body)
+    body["edits"] = {"2": {"date": day(-1), "reference": "Bank-123", "category": "New category",
+                            "description": "Corrected", "amount": "800.50"}}
+    call("statements/confirm", dict(body, preview=preview["preview"]), 409)
+    revised = call("statements/preview", body)
+    assert not revised["errors"]
+    assert revised["source_rows"] == preview["source_rows"]
+    assert revised["rows"][1] == preview["rows"][1]
+    assert revised["rows"][0]["date"] == day(-1) and revised["rows"][0]["reference"] == "Bank-123"
+    assert not call("transactions")
+    call("statements/confirm", dict(body, preview=revised["preview"], closing="50720.50"))
+    tx = next(x for x in call("transactions") if x["description"] == "Corrected")
+    assert tx["transaction_date"] == day(-1) and tx["category"] == "New category"
+    assert Decimal(str(tx["amount"])) == Decimal("800.50")
+    assert all(row["status"] == "known" for row in call("statements/preview", body)["rows"])
+    assert call("statements/preview", dict(body, edits={}))["errors"]
+    body["edits"]["3"] = {"reference": "new-id", "amount": "10"}
+    assert "already recorded" in call("statements/preview", body)["errors"][0]
+
+
+def test_per_row_values_can_fill_missing_columns_and_fix_invalid_cells(payment_case):
+    call, _, post = payment_case
+    data = statement(post()["account_id"], "Date,Amount\ninvalid,NaN\ninvalid,-45")
+    result = call("statements/preview", data)
+    assert len(result["source_rows"]) == 2 and result["errors"]
+    data["edits"] = {"2": dict(reference="A", date=day(), amount="150", category="Sales"),
+                     "3": dict(reference="B", date=day(), category="Parking")}
+    result = call("statements/preview", data)
+    assert not result["errors"] and len(result["rows"]) == 2
+    call("statements/confirm", dict(data, preview=result["preview"], closing="50105"))
+
+
+def test_edited_split_columns_still_validate_direction_date_and_reference(payment_case):
+    call, _, post = payment_case
+    data = dict(account_id=post()["account_id"], layout="split",
+                csv_text=f"Reference,Date,Debit,Credit\nR1,{day()},100,\nR2,{day()},,150")
+    for change in ({"credit":"25"}, {"date":day(1)}, {"date":day(-31)}, {"reference":" r2 "},
+                   {"reference":""}, {"debit":"0"}, {"category":"x"*101}):
+        invalid = dict(data, edits={"2":change})
+        assert call("statements/preview", invalid)["errors"]
+        call("statements/confirm", dict(invalid, preview="0"*64), 422)
+    call("statements/preview", dict(data, edits={"2":{"account_id":"42"}}), 422)
+    assert call("statements/preview", dict(data, edits={"87":{"debit":"2"}}))["errors"]
+    data["edits"] = {"2":{"credit":"40.01","debit":""}}
+    preview = call("statements/preview", data)
+    assert preview["rows"][0]["amount"] == "40.01"
+    assert not call("transactions")

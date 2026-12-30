@@ -594,3 +594,15 @@ Use a fresh fictional workspace from [Start here](#start-here). No Zoho account 
 6. With no provider configured, choose Zoho Books India and check for setup
    guidance. Switch back to CSV. Viewers have read-only history and the
    public demo shows neither statement import nor private history.
+
+### Correcting values in a CSV preview
+
+In a fresh test workspace preview 01-monthly.csv on Current account.
+Choose **Date → Custom date**. Apply a valid earlier date to both rows.
+Reset the second row and verify its original date. Change the second
+category to Local delivery and the first amount to 13000. Check the original
+file sample still shows 12500. After **Preview again** the change is
+₹10,500 and projected account cash is ₹58,500. A repeated bank reference
+or future date must block confirmation. Restore valid values and check
+that the dashboard stays at ₹70,000 until confirming. Use a separate
+workspace if running the original 6.1 checklist with unedited amounts.

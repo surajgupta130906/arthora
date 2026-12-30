@@ -31,7 +31,7 @@ export function download(name:string, rows:(string|number)[][]) {
 }
 
 export type StatementRow = {
-  line:number; date:string; reference:string; amount:string; category:string; description:string;
+  edited?:string[]; line:number; date:string; reference:string; amount:string; category:string; description:string;
   status:"new"|"known"|"review"; group?:string; transaction_id?:number;
 };
 export function reviewTotals(rows: StatementRow[], decisions:Record<number,number>, balance:string) {
@@ -51,3 +51,6 @@ export function reviewTotals(rows: StatementRow[], decisions:Record<number,numbe
   return {additions,matched,skipped,undecided,duplicate:selected.size!==matched,
     net:decimal(net),after:decimal(units(balance)+net)};
 }
+
+export const statementLabels:Record<string,string>={date:"Date",reference:"Unique reference",amount:"Signed amount",
+  credit:"Credit / money in",debit:"Debit / money out",description:"Description (optional)",category:"Category (optional)"};

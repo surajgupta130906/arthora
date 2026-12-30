@@ -64,6 +64,30 @@ workspace selector. The activity log retains its creation and removal.
 Use plain column labels and descriptive names without confidential details.
 The server processes the CSV for each preview and confirmation without storing the file.
 
+## Correct CSV values before posting
+
+1. Preview a CSV. Each selector lists file headings and a **Custom** option.
+   You can also choose **Edit values** below the field. The file preview
+   always shows the original data.
+2. Use the date picker, type a category or choose a workspace suggestion.
+   Dates, categories and descriptions can be applied to the whole file,
+   including rows on later pages. Review the affected rows before posting.
+   The account opening date and today bound the allowed dates.
+3. Correct bank references and signed amounts, debits or credits per row.
+   A bank reference identifies a transaction. Use **Destination account**
+   to select or manage the actual bank account.
+4. **Reset** restores one value. **Restore column** clears all edits to the
+   field. Selecting another heading replaces that field's manual changes.
+   Changing the file, account, format or saved mapping starts a new draft.
+5. Choose **Preview again** to recheck each correction. Review the edited
+   fields, potential matches and projected balance. Confirm once. Linking
+   preserves the existing transaction. Corrections apply to new entries
+   only and do not change the saved mapping or the source file.
+
+A replaced reference can block a later import of the original file to
+prevent double posting. Check Import history if this happens. The Zoho
+connection stays read-only and uses the provider's original data.
+
 ## Review an import
 
 **Reports & imports → Import history** shows confirmed batches, ten per page.

@@ -7,7 +7,7 @@ from hashlib import sha256
 from io import StringIO
 import json
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,12 +21,16 @@ from app.modules.workspace.history import log
 from .models import StatementLink
 
 
+CellChanges = Annotated[dict[str, Annotated[str, Field(max_length=500)]], Field(min_length=1, max_length=6)]
+
+
 class Statement(BaseModel):
     model_config = ConfigDict(extra="forbid")
     account_id: int = Field(gt=0)
     csv_text: str = Field(min_length=1, max_length=1_000_000)
     layout: Literal["signed", "split"]
     mapping: dict[str, str] = Field(default_factory=dict, max_length=7)
+    edits: dict[int, CellChanges] = Field(default_factory=dict, max_length=1000)
 
 
 class Confirmation(Statement):
@@ -103,7 +107,7 @@ def detect_columns(fields, headers):
     return mapping
 
 
-def read_statement(payload, account):
+def read_statement(payload, account, *, editable=True):
     convert, money_fields = ADAPTERS[payload.layout]
     fields = ["reference", "date", *money_fields, "category", "description"]
     reader = statement_reader(payload.csv_text)
@@ -114,6 +118,8 @@ def read_statement(payload, account):
         if not headers or len(headers) > 80 or any(not h or len(h) > 120 for h in headers) or len(set(headers)) != len(headers):
             raise HTTPException(422, "Use a CSV header with unique, non-empty column names.")
         mapping = payload.mapping or detect_columns(fields, headers)
+        if any(set(changes) - set(fields) for changes in payload.edits.values()):
+            raise HTTPException(422, "Edit only fields in the selected amount format.")
         if set(mapping) - set(fields):
             raise HTTPException(422, "The mapping does not match the amount format. Reset the mapping and preview again.")
         used = [h for h in mapping.values() if h]
@@ -123,7 +129,25 @@ def read_statement(payload, account):
             response["errors"].append("Column names changed. Check the missing fields and preview again.")
         if len(used) != len(set(used)):
             response["errors"].append("A column is selected twice. Choose a different column for each field.")
-        missing = [k for k in fields[:-2] if not mapping[k]]
+        # Keep original cells separate from draft values. Never store the file in history.
+        records = []
+        for line, cells in enumerate(reader, 2):
+            if line > 1001:
+                raise HTTPException(422, "Split files into at most 1,000 rows.")
+            if not cells:
+                continue
+            if len(response["sample"]) < 3:
+                response["sample"].append([v[:100] for v in cells[:len(headers)]])
+            if len(cells) != len(headers):
+                response["errors"].append(f"Row {line} · Wrong number of columns.")
+                continue
+            records.append({"line": line, "cells": cells})
+        if editable:
+            response["source_rows"] = records
+        if payload.edits.keys() - {r["line"] for r in records}:
+            response["errors"].append("A corrected row is missing. Reload the original file.")
+        missing = [k for k in fields[:-2] if not mapping[k] and
+                   not all(k in payload.edits.get(r["line"], {}) for r in records)]
         if missing:
             names = {"reference": "Unique reference", "date": "Date", "amount": "Signed amount",
                      "debit": "Debit", "credit": "Credit"}
@@ -134,24 +158,17 @@ def read_statement(payload, account):
             if set(missing).intersection(money_fields) and all(detected[k] for k in alternatives):
                 hint = "Debit and credit columns" if other == "split" else "Signed"
                 response["errors"].append(f"Try {hint} under Amount format.")
-        incomplete = bool(response["errors"])
+        if response["errors"]:
+            return response
         seen = set()
         today = business_today()
-        for line, cells in enumerate(reader, 2):
-            if line > 1001:
-                raise HTTPException(422, "Split files into at most 1,000 rows.")
-            if not cells:
-                continue
-            # Give the user visible evidence even before all required fields are mapped.
-            if len(response["sample"]) < 3:
-                response["sample"].append([v[:100] for v in cells[:len(headers)]])
-            if incomplete:
-                continue
+        for record in records:
+            line = record["line"]
+            values = dict(zip(headers, record["cells"]))
+            original = {k: values.get(mapping[k], "").strip() for k in fields}
+            changes = payload.edits.get(line, {})
+            row = {**original, **{k: value.strip() for k, value in changes.items()}}
             try:
-                if len(cells) != len(headers):
-                    raise ValueError("Wrong number of columns.")
-                values = dict(zip(headers, cells))
-                row = {k: values.get(mapping.get(k), "").strip() for k in fields}
                 ref = row["reference"]
                 if not ref or len(ref) > 150 or len(row["category"]) > 100 or len(row["description"]) > 500:
                     raise ValueError("Check reference (1–150), category (100) and description (500 characters).")
@@ -170,8 +187,13 @@ def read_statement(payload, account):
                 amount = convert(row)
                 if not amount:
                     raise ValueError("Amount must be nonzero.")
-                response["rows"].append(dict(line=line, reference=ref, date=str(date), amount=str(amount),
-                    category=row["category"] or "Uncategorised", description=row["description"]))
+                parsed = dict(line=line, reference=ref, date=str(date), amount=str(amount),
+                              category=row["category"] or "Uncategorised", description=row["description"])
+                if changes:
+                    parsed["edited"] = sorted(changes)
+                    if original["reference"] and original["reference"] != ref:
+                        parsed["original_reference"] = original["reference"]
+                response["rows"].append(parsed)
             except ValueError as exc:
                 response["errors"].append(f"Row {line} · {exc}")
     except csv.Error:
@@ -197,7 +219,7 @@ def reconcile(db, member, payload: Statement, *, source="csv"):
                    FinancialAccount.id == payload.account_id, FinancialAccount.is_active.is_(True))).first()
     if not account:
         raise HTTPException(404, "Active account not found.")
-    result = read_statement(payload, account)
+    result = read_statement(payload, account, editable=source == "csv")
     if result["errors"]:
         if write:
             raise HTTPException(422, "Correct all rows before confirming.")
@@ -228,6 +250,9 @@ def reconcile(db, member, payload: Statement, *, source="csv"):
     for row in rows:
         key = digest(row["reference"].casefold())
         match = row["date"], Decimal(row["amount"])
+        original_key = digest(row.get("original_reference", row["reference"]).casefold())
+        if original_key != key and original_key in by_key and key not in by_key:
+            result["errors"].append(f"Row {row['line']} · This original reference is already recorded. Restore it to avoid a duplicate.")
         if key in by_key:
             if existing.get(by_key[key]) != match:
                 result["errors"].append(f"Row {row['line']} · Reference already used with a changed or removed entry.")
@@ -275,7 +300,16 @@ def reconcile(db, member, payload: Statement, *, source="csv"):
     try:
         db.add_all(created)
         db.flush()
+        # Retire superseded reference keys too. Replaying the unedited file must
+        # not create fresh cash when both reference and amount/date were changed.
+        reserved = set(by_key) | {digest(r["reference"].casefold()) for r in rows}
         for row, target in pending:
+            if row.get("original_reference"):
+                old = digest(row["original_reference"].casefold())
+                if old not in reserved:
+                    db.add(StatementLink(organization_id=org, account_id=account.id,
+                                         reference_key=old, transaction_id=None))
+                    reserved.add(old)
             db.add(StatementLink(organization_id=org, account_id=account.id,
                 reference_key=digest(row["reference"].casefold()),
                 transaction_id=target if isinstance(target, int) else target.id))
@@ -283,6 +317,8 @@ def reconcile(db, member, payload: Statement, *, source="csv"):
             "account": account.name, "source": source, "change": str(change), "after": str(after),
             "checked": payload.closing is not None,
             "entries": [entry(transactions[t] if isinstance(t, int) else t) for _, t in pending],
+            "corrected_rows": [{"line": row["line"], "fields": row["edited"]}
+                               for row, _ in pending if row.get("edited")],
             "transaction_ids": [t.id for t in created], "matched_ids": matched, "skipped": len(rows)-len(pending)})
         db.commit()
     except IntegrityError as exc:

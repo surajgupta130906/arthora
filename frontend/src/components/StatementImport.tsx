@@ -1,8 +1,9 @@
+import StatementFields, { type Changes } from "./StatementFields";
 import { useRef, useState } from "react";
 import axios from "axios";
 import { ArrowRight, FileSpreadsheet } from "lucide-react";
 import { workspaceClient } from "../services/workspaceApi";
-import { decimal, download, money, reviewTotals, units, type StatementRow } from "../lib/accounting";
+import { statementLabels as labels, decimal, download, money, reviewTotals, units, type StatementRow } from "../lib/accounting";
 import { useReport } from "../lib/useReport";
 import { formatDate } from "../lib/format";
 import { ProgressButton, Skeleton } from "./MotionControls";
@@ -11,14 +12,12 @@ import type { WorkspacePage } from "./workspaceNavigation";
 const businessDate=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Kolkata"});
 
 type Preview = {
+  source_rows?:{line:number;cells:string[]}[];
   columns:string[]; sample?:string[][]; mapping:Record<string,string>; errors:string[]; rows:StatementRow[];
   balance:string; preview:string; matches:Record<string,{id:number;category:string;description:string;linked:boolean}[]>;
 };
 type Profile = {id:number;name:string;account_id:number;layout:string;mapping:Record<string,string>};
 type Account = {id:number;name:string;is_active:boolean;opening_date:string};
-const labels:Record<string,string>={date:"Date",reference:"Unique reference",amount:"Signed amount",
-  credit:"Credit / money in",debit:"Debit / money out",description:"Description (optional)",category:"Category (optional)"};
-
 export default function StatementImport({token,orgId,revision,active,refresh,go}:{
   token:string; orgId:number; revision:number; active:boolean; refresh:()=>void; go:(page:WorkspacePage)=>void;
 }) {
@@ -40,6 +39,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const [file,setFile]=useState<File>();
   const input=useRef<HTMLInputElement>(null);
   const [result,setResult]=useState<Preview>();
+  const [edits,setEdits]=useState<Changes>({});
   const [mapping,setMapping]=useState<Record<string,string>>({});
   const [decisions,decide]=useState<Record<number,number>>({});
   const [closing,setClosing]=useState("");
@@ -53,12 +53,14 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const choices=profiles?.data?.filter(p=>p.account_id===Number(account)) ?? [];
   const profile=choices.find(p=>p.id===Number(profileId));
   const connected=connection?.data?.account_id;
-  const missing=!zoho && result ? Object.keys(result.mapping).filter(k=>!["category","description"].includes(k) && !mapping[k]) : [];
+  const sourceRows=result?.source_rows??[];
+  const unmapped=Object.keys(mapping).filter(k=>!["category","description"].includes(k) && !mapping[k]);
+  const missing=unmapped.filter(k=>!sourceRows.length || sourceRows.some(r=>!edits[r.line]?.[k]?.trim()));
   const assigned=Object.values(mapping).filter(Boolean);
   const duplicate=new Set(assigned).size!==assigned.length;
   const ready=selected && (zoho?connected===selected.id && start && end && start<=end && end<=today:file);
   function reset(){
-    inform(""); setError(""); setResult(undefined); setNotice(""); setMapping({}); decide({}); modify(false);
+    inform(""); setError(""); setResult(undefined); setNotice(""); setMapping({}); setEdits({}); decide({}); modify(false);
   }
   function discard(){
     reset(); setFile(undefined); setClosing(""); rename("");
@@ -102,7 +104,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
           return;
         }
         const csv_text=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
-        body={account_id:selected.id,csv_text,layout,mapping:result?mapping:profile?.mapping??{}};
+        body={account_id:selected.id,csv_text,layout,edits,mapping:result?mapping:profile?.mapping??{}};
       }
       const api=workspaceClient(token);
       if(!commit){
@@ -159,8 +161,13 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
         <button className="ws-link" onClick={()=>attempt(n=>n+1)}>Reload accounts</button> :
         !candidates.length ? <button className="ws-link" onClick={()=>go("accounts")}>Create or activate an account first →</button> :
         <div className="ws-form">
-          <label>Destination account<select value={account} disabled={!!busy||zoho} onChange={e=>{select(e.target.value);apply("");setClosing("");rename("");}}>
-            <option value="">Select account</option>{candidates.map(a=><option key={a.id} value={a.id}>{a.name} · #{a.id}</option>)}</select></label>
+          <label>Destination account<select value={account} disabled={!!busy||zoho} onChange={e=>{
+            if(e.target.value==="manage"){go("accounts");return;}
+            select(e.target.value);apply("");setClosing("");rename("");
+          }}>
+            <option value="">Select account</option>{candidates.map(a=><option key={a.id} value={a.id}>{a.name} · #{a.id}</option>)}
+            {!zoho && <option value="manage">+ Add or manage bank accounts…</option>}
+          </select></label>
           {zoho ? <>
             <label>From date<input type="date" value={start} min={selected?.opening_date} max={end} disabled={!!busy}
               onChange={e=>{reset();setStart(e.target.value);setClosing("");}}/></label>
@@ -194,25 +201,22 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
             </table>
           </div>
         </div>}
-        <p className="ws-help">Use each column once. The reference must identify one transaction. To reassign a column, clear its current selection first.</p>
-        <div className="ws-form">
-          {Object.keys(result.mapping).map(field=><label key={field}>{labels[field]}<select disabled={!!busy}
-            aria-invalid={missing.includes(field)} value={mapping[field]} onChange={e=>{
-              setMapping({...mapping,[field]:e.target.value});modify(true);setError("");
-            }}>
-            <option value="">Choose column</option>{result.columns.map(h=>
-              <option key={h} disabled={mapping[field]!==h && assigned.includes(h)}>{h}</option>)}</select></label>)}
-        </div>
+        <StatementFields token={token} base={base} revision={revision} busy={!!busy} start={selected?.opening_date??""}
+          today={today} columns={result.columns} rows={sourceRows} mapping={mapping} edits={edits} missing={missing}
+          change={(next,columns)=>{
+            setEdits(next); if(columns) setMapping(columns);
+            modify(true); setError(""); inform(""); decide({});
+          }}/>
         {duplicate && <p className="rp-amber" role="alert">A column is selected twice. Clear one selection.</p>}
         {modified && <p className="rp-amber" role="status">{missing.length?
           "Choose columns for "+missing.map(k=>labels[k]).join(", ")+".":"Choose Preview again to check the updated columns."}</p>}
         {review && <p className="ws-help" role="status">Extracted {review.rows.length} {review.rows.length===1?"transaction":"transactions"}. Review the amounts below before confirming.</p>}
       </>}
-      {!zoho && review && <div className="ws-form mapping-tools">
+      {!zoho && review && !unmapped.length && <div className="ws-form mapping-tools">
         <label>Save this mapping as<input value={profileName} maxLength={60} disabled={!!busy}
           placeholder="e.g. Monthly bank export" onChange={e=>rename(e.target.value)}/></label>
         <button className="ws-link" disabled={!profileName.trim()||!!busy} onClick={()=>manage(false)}>Save mapping</button>
-        <small>Shares the column names and format with this workspace. The file is not saved.</small>
+        <small>Only column names and format are saved. Custom values apply to this import only.</small>
       </div>}
       {mappingNotice && <p role="status">{mappingNotice}</p>}
       {(!zoho || !!connected) && <div className="ws-actions">
@@ -229,9 +233,11 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
     </section>
     {review && totals && <section className="panel ws-card">
       <h2>Review {review.rows.length} {review.rows.length===1?"row":"rows"} · {selected?.name}</h2>
-      <p className="ws-help">Same date, direction and amount? Check the details before linking to an existing transaction. Linking never moves cash twice. Previously reconciled references are skipped.</p>
+      <p className="ws-help">Same date, direction and amount? Check the details before linking to an existing transaction. Linking keeps the existing transaction and its category and description. It never moves cash twice. Previously reconciled references are skipped.</p>
       <div className="report-scroll">{review.rows.map(row=><div className="report-row" key={row.line}>
-        <span><b>{row.reference}</b> · {row.category}<small>{formatDate(row.date)}{row.description && " · "+row.description}</small></span>
+        <span><b>{row.reference}</b> · {row.category}
+          {row.edited?.length && <small className="rp-amber">Edited · {row.edited.map(k=>labels[k].split(" (")[0]).join(", ")}</small>}
+          <small>{formatDate(row.date)}{row.description && " · "+row.description}</small></span>
         <span><b>{money(row.amount)}</b><small>{row.status==="known" ? "Already recorded #"+row.transaction_id :
           row.status==="new" ? "New transaction" : "Possible match"}</small></span>
         {row.status==="review" && <div className="ws-form"><label>Reconcile {row.reference}
