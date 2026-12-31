@@ -87,3 +87,20 @@ export function missingStatementFields(fields:string[],rows:{line:number}[],edit
     return !rows.length || rows.some(r=>!edits[r.line]?.[field]?.trim());
   });
 }
+
+// Business dates are calendar days in India, independent of the browser's timezone.
+export function statementStart(today:string,days:number,opening:string){
+  const d=new Date(today+"T00:00:00Z");
+  d.setUTCDate(d.getUTCDate()-days+1);
+  const start=d.toISOString().slice(0,10);
+  return opening>start?opening:start;
+}
+
+export function statementPeriodIssue(start:string,end:string,today:string,opening:string){
+  if(!start || !end) return "Choose both dates.";
+  if(start<opening) return "Start on or after the account opening date.";
+  if(start>end) return "The end date must be on or after the start date.";
+  if(end>today) return "Choose an end date through today.";
+  if(start<statementStart(end,31,"")) return "Choose up to 31 days including both dates.";
+  return "";
+}

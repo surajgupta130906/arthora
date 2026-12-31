@@ -5,6 +5,14 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 6.3 · Zoho Books India connections
+
+Branch `feature/iteration-6-3` adds multiple server-managed destinations,
+owner-only account selection and optional automatic access renewal.
+Preview and confirmation remain separate. The existing CSV and single-account
+flows are supported. [Setup and offline tests](ITERATION_6_3.md)
+require no new packages or database revisions from 6.2.
+
 ## Iteration 6.2 · Resolve statement conflicts and find receipts
 
 Branch `feature/iteration-6-2` continues from 6.1 with no new packages or
@@ -367,7 +375,7 @@ receipts. These results do not validate performance for real businesses.
 ## Remaining work
 1. Validate with permissioned, representative histories, including overdue
    and unpaid invoices, and operate the worker in the deployment environment.
-2. Validate Zoho with a test organisation. Assess token renewal, multi-workspace connections and scheduled sync before rollout.
+2. Validate Zoho with a test organisation. Verify token renewal and workspace routing against the provider, then assess scheduled read-only sync before rollout.
 3. Harden authentication, rate limiting, session cleanup and production security.
 4. Run deployment and hosted integration tests; document
    setup, operating limits and recovery procedures.

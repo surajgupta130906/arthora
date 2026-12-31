@@ -6,6 +6,14 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Iteration 6.3 · Zoho Books India connections
+
+Branch `feature/iteration-6-3` adds multiple server-managed destinations,
+owner-only account selection and optional automatic access renewal.
+Preview and confirmation remain separate. The existing CSV and single-account
+flows are supported. [Setup and offline tests](docs/ITERATION_6_3.md)
+require no new packages or database revisions from 6.2.
+
 ## Iteration 6.2 · Resolve statement conflicts and find receipts
 
 Branch `feature/iteration-6-2` continues from 6.1 with no new packages or

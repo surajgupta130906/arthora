@@ -12,10 +12,9 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from app.core.config import settings
 from app.core.dates import business_today
 from app.modules.finance.models import FinancialAccount
-from app.modules.organizations.models import MembershipRole
+from .zoho_access import access, destinations, timeout
 from .statements import Statement, Confirmation, reconcile
 
 URL = "https://www.zohoapis.in/books/v3/banktransactions"
@@ -38,17 +37,19 @@ class Approval(Period):
     closing: str | None = Field(default=None, pattern=r"^-?[0-9]{1,15}(\.[0-9]{1,4})?$")
 
 
-def connection(member):
-    if (member.role == MembershipRole.OWNER and member.organization_id == settings.ZOHO_WORKSPACE_ID
-            and settings.ZOHO_ACCOUNT_ID and ID.fullmatch(settings.ZOHO_ORGANIZATION_ID)
-            and ID.fullmatch(settings.ZOHO_BANK_ID) and settings.ZOHO_ACCESS_TOKEN
-            and settings.ZOHO_ACCESS_TOKEN.get_secret_value().strip()):
-        return settings.ZOHO_ACCOUNT_ID
-    return None
+def available(db, member):
+    state, routes = destinations(member)
+    if not routes:
+        return {"state": state, "accounts": []}
+    ids = db.scalars(select(FinancialAccount.id).where(
+        FinancialAccount.organization_id == member.organization_id,
+        FinancialAccount.id.in_(routes), FinancialAccount.is_active.is_(True)).order_by(FinancialAccount.id))
+    accounts = [{"account_id": key, "automatic_renewal": bool(routes[key].refresh_token)} for key in ids]
+    return {"state": state if accounts else "inactive", "accounts": accounts}
 
 
-def movement(row, period):
-    if not isinstance(row, dict) or str(row.get("account_id")) != settings.ZOHO_BANK_ID:
+def movement(row, period, route):
+    if not isinstance(row, dict) or str(row.get("account_id")) != route.bank_id:
         raise ValueError
     if row.get("status") == "excluded":
         return None
@@ -69,24 +70,28 @@ def movement(row, period):
     if (not ID.fullmatch(key) or not period.start <= day <= period.end or
             not value.is_finite() or not 0 < value < 10**15 or value.as_tuple().exponent < -4):
         raise ValueError
-    ref = f"Zoho:{settings.ZOHO_ORGANIZATION_ID}:{settings.ZOHO_BANK_ID}:{key}"
+    ref = f"Zoho:{route.organization_id}:{route.bank_id}:{key}"
     amount = value if direction == "debit" else -value
     return ref, day, format(amount, "f"), kind.replace("_", " ").capitalize(), row.get("description") or row.get("payee") or ""
 
 
-def fetch(period):
-    headers = {"Authorization": "Zoho-oauthtoken " + settings.ZOHO_ACCESS_TOKEN.get_secret_value().strip()}
-    params = dict(organization_id=settings.ZOHO_ORGANIZATION_ID, account_id=settings.ZOHO_BANK_ID,
+def fetch(period, route):
+    params = dict(organization_id=route.organization_id, account_id=route.bank_id,
                   date_start=str(period.start), date_end=str(period.end), sort_column="date", per_page=200)
     deadline = monotonic() + 21
     rows = []
     try:
         with httpx.Client(trust_env=False, follow_redirects=False) as client:
+            token = access(client, route, deadline)
+            renewed = False
             for page in range(1, 7):
-                remaining = deadline - monotonic()
-                if remaining <= 0:
-                    raise HTTPException(504, "Zoho took too long. Try a shorter period.")
-                response = client.get(URL, params={**params, "page": page}, headers=headers, timeout=min(remaining, 6))
+                while True:
+                    headers = {"Authorization": "Zoho-oauthtoken " + token.get_secret_value()}
+                    response = client.get(URL, params={**params, "page": page}, headers=headers, timeout=timeout(deadline))
+                    if response.status_code != 401 or not route.refresh_token or renewed:
+                        break
+                    token = access(client, route, deadline, rejected=token)
+                    renewed = True
                 if response.status_code in (401, 403):
                     raise HTTPException(503, "Zoho access failed. Ask the server operator to renew read access.")
                 if response.status_code == 429:
@@ -99,7 +104,7 @@ def fetch(period):
                 if len(batch) > 200 or (page > 5 and batch):
                     raise HTTPException(422, "Too many transactions. Select a shorter period.")
                 for item in batch:
-                    row = movement(item, period)
+                    row = movement(item, period, route)
                     if row:
                         rows.append(row)
                 more = data.get("page_context", {}).get("has_more_page", len(batch) == 200)
@@ -121,7 +126,9 @@ def fetch(period):
 
 
 def review(db, member, period):
-    if period.account_id != connection(member):
+    _, routes = destinations(member)
+    route = routes.get(period.account_id)
+    if not route:
         raise HTTPException(403, "No Zoho connection available for this account.")
     account = db.scalar(select(FinancialAccount).where(
         FinancialAccount.organization_id == member.organization_id,
@@ -131,7 +138,7 @@ def review(db, member, period):
     if not account.opening_date <= period.start <= period.end <= business_today() or (period.end-period.start).days > 30:
         raise HTTPException(422, "Choose up to 31 days within the account history, through today.")
     # Fetch again on confirmation. Only the server can label entries as Zoho.
-    content = fetch(period)
+    content = fetch(period, route)
     args = dict(account_id=period.account_id, csv_text=content, layout="signed")
     if isinstance(period, Approval):
         payload = Confirmation(**args, preview=period.preview, decisions=period.decisions, closing=period.closing)

@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     ZOHO_ORGANIZATION_ID: str = ""
     ZOHO_BANK_ID: str = ""
     ZOHO_ACCESS_TOKEN: SecretStr | None = None
+    ZOHO_CONNECTIONS: SecretStr | None = None
+    ZOHO_CLIENT_ID: SecretStr | None = None
+    ZOHO_CLIENT_SECRET: SecretStr | None = None
 
     DB_HOST: str = "localhost"
     DB_PORT: int = 3306

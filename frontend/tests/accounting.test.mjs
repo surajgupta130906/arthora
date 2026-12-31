@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { csvText, units, decimal, money, reviewTotals, restoreReferences, keepNonMoneyEdits, missingStatementFields } from "../src/lib/accounting.ts";
+import { statementPeriodIssue, statementStart, csvText, units, decimal, money, reviewTotals, restoreReferences, keepNonMoneyEdits, missingStatementFields } from "../src/lib/accounting.ts";
 
 test("statement arithmetic preserves four decimals and Indian groupings",()=>{
   for(const v of ["0.0000","-0.0001","123456789012345.1234"]) assert.equal(decimal(units(v)),v);
@@ -50,4 +50,15 @@ test("conflicts block confirmation and exclusions do not affect cash",()=>{
   rows[0].status="excluded";
   assert.deepEqual(reviewTotals(rows,{},"500"),{additions:1,matched:0,skipped:1,undecided:0,
     duplicate:false,net:"-20.0000",after:"480.0000"});
+});
+
+test("Zoho date shortcuts respect opening day, year boundaries and inclusive limits",()=>{
+  assert.equal(statementStart("2027-01-02",7,"2026-01-01"),"2026-12-27");
+  assert.equal(statementStart("2026-12-31",30,"2026-12-26"),"2026-12-26");
+  const issue=(start,end)=>statementPeriodIssue(start,end,"2026-12-31","2026-11-01");
+  assert.equal(issue("2026-12-01","2026-12-31"),"");
+  assert.match(issue("2026-11-30","2026-12-31"),/31 days/);
+  assert.match(issue("2026-10-31","2026-11-01"),/opening/);
+  assert.match(issue("2026-12-31","2027-01-01"),/today/);
+  assert.match(issue("2026-12-31","2026-12-30"),/start date/);
 });

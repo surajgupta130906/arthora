@@ -115,3 +115,11 @@
   .conflict-actions { justify-content:flex-start; }
   .reports .history-tools label { max-width:100%; }
 }
+.reports .zoho-info { background:var(--tint); border-radius:14px; padding:16px; margin:12px 0; }
+.reports .zoho-info h3,.reports .zoho-info button { display:inline-flex; align-items:center; gap:8px; margin:0; }
+.reports .zoho-info h3 { font-size:16px; }
+.zoho-info details { margin-top:12px; font-size:14px; }
+.zoho-info summary { cursor:pointer; color:var(--accent-text); font-weight:600; }
+.zoho-info small,.zoho-range span { font-size:13px; color:var(--muted); }
+.reports .zoho-range { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; }
+.reports .zoho-range .ws-actions { margin:0; }

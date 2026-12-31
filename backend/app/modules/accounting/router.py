@@ -69,8 +69,15 @@ def import_detail(event_id: int, member: Membership = Depends(workspace_member),
 
 
 @router.get("/statements/zoho")
-def zoho_status(member: Membership = Depends(writable_workspace)):
-    return {"account_id": zoho.connection(member)}
+def zoho_status(member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    # Legacy clients can only use one active destination.
+    accounts = zoho.available(db, member)["accounts"]
+    return {"account_id": accounts[0]["account_id"] if len(accounts) == 1 else None}
+
+
+@router.get("/statements/zoho/connections")
+def zoho_connections(member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    return zoho.available(db, member)
 
 
 @router.post("/statements/zoho/preview")

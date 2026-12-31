@@ -1,3 +1,4 @@
+import ZohoStatus, { type ZohoSetup } from "./ZohoStatus";
 import StatementConflicts from "./StatementConflicts";
 import { initialQuery, type Query } from "../lib/recordQuery";
 import StatementFields, { type Changes } from "./StatementFields";
@@ -5,7 +6,7 @@ import { useRef, useState } from "react";
 import axios from "axios";
 import { ArrowRight, FileSpreadsheet } from "lucide-react";
 import { workspaceClient } from "../services/workspaceApi";
-import { restoreReferences, keepNonMoneyEdits, missingStatementFields, statementLabels as labels, decimal, download, money, reviewTotals, units, type StatementRow } from "../lib/accounting";
+import { statementPeriodIssue, statementStart, restoreReferences, keepNonMoneyEdits, missingStatementFields, statementLabels as labels, decimal, download, money, reviewTotals, units, type StatementRow } from "../lib/accounting";
 import { useReport } from "../lib/useReport";
 import { formatDate } from "../lib/format";
 import { ProgressButton, Skeleton } from "./MotionControls";
@@ -29,7 +30,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const accounts=useReport<Account[]>(token,base+"/accounts",revision,active?retry:0,false,true);
   const [version,reload]=useState(1);
   const profiles=useReport<Profile[]>(token,base+"/statements/mappings",revision,active?version:0,false,true);
-  const connection=useReport<{account_id:number|null}>(token,base+"/statements/zoho",revision,active?retry:0,false,true);
+  const connection=useReport<ZohoSetup>(token,base+"/statements/zoho/connections",revision,active?retry:0);
   const [profileId,choose]=useState("");
   const [profileName,rename]=useState("");
   const [mappingNotice,inform]=useState("");
@@ -54,17 +55,20 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const [notice,setNotice]=useState("");
   const [snapshot,setSnapshot]=useState(-1);
   const [modified,modify]=useState(false);
-  const candidates=accounts?.data?.filter(a=>a.is_active) ?? [];
+  const activeAccounts=accounts?.data?.filter(a=>a.is_active) ?? [];
+  const mapped=connection?.data?.accounts??[];
+  const candidates=zoho?activeAccounts.filter(a=>mapped.some(m=>m.account_id===a.id)):activeAccounts;
   const selected=candidates.find(a=>a.id===Number(account));
   const choices=profiles?.data?.filter(p=>p.account_id===Number(account)) ?? [];
   const profile=choices.find(p=>p.id===Number(profileId));
-  const connected=connection?.data?.account_id;
+  const connected=mapped.length>0;
+  const periodIssue=zoho && selected?statementPeriodIssue(start,end,today,selected.opening_date):"";
   const sourceRows=result?.source_rows??[];
   const unmapped=Object.keys(mapping).filter(k=>!["category","description"].includes(k) && !mapping[k]);
   const missing=missingStatementFields(unmapped,sourceRows,edits);
   const assigned=Object.values(mapping).filter(Boolean);
   const duplicate=new Set(assigned).size!==assigned.length;
-  const ready=selected && (zoho?connected===selected.id && start && end && start<=end && end<=today:file);
+  const ready=selected && (zoho?connected && !periodIssue:file);
   function view(id:number){
     go("transactions",{...initialQuery("transactions"),filters:{id:String(id)}});
   }
@@ -80,6 +84,10 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   function reset(){
     exclude(new Set());
     setFormatHint(""); detect(true); inform(""); setError(""); setResult(undefined); setNotice(""); setMapping({}); setEdits({}); decide({}); modify(false);
+  }
+  function period(days:number){
+    reset(); setClosing(""); setEnd(today);
+    setStart(statementStart(today,days,selected?.opening_date??""));
   }
   function discard(){
     reset(); setFile(undefined); setClosing(""); rename("");
@@ -187,21 +195,22 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
       <div className="ins-tools"><h2><FileSpreadsheet size={19}/> Connect a statement</h2>
         {!zoho && <button className="ws-link" onClick={template}>Download example CSV</button>}</div>
       <div className="ws-form">
-        <label>Import source<select value={zoho?"zoho":"csv"} disabled={!!busy||!connection}
-          onChange={e=>{const on=e.target.value==="zoho";discard();choose("");setZoho(on);select(on&&connected?String(connected):"");}}>
+        <label>Import source<select value={zoho?"zoho":"csv"} disabled={!!busy}
+          onChange={e=>{const on=e.target.value==="zoho";discard();choose("");setZoho(on);select(on&&mapped.length===1?String(mapped[0].account_id):"");
+            setStart(today);setEnd(today);}}>
           <option value="csv">CSV file</option><option value="zoho">Zoho Books India</option></select></label>
       </div>
-      {zoho ? <p className="ws-help">{!connection?"Checking connection…":!connection.data?"Couldn’t check the Zoho connection.":!connected?
-        "No connection available. The workspace owner can enable read access in the server settings. You can still use a CSV file.":
-        "Owner access · Reads up to 31 days from the configured INR bank or cash account. Confirming checks Zoho again and posts only in Arthora."}</p> :
+      {zoho ? <ZohoStatus data={connection?.data} loading={!connection} busy={!!busy}
+        retry={()=>{discard();select("");attempt(n=>n+1);}} orgId={orgId} account={Number(account)} accounts={activeAccounts}/> :
       <p className="ws-help">Use a comma, semicolon or tab-separated export for one INR account. Each row needs a unique reference and a date in DD/MM/YYYY or YYYY-MM-DD. Up to 1,000 rows and 1 MB. Use the example only in a test workspace.</p>}
-      {zoho && !connected ? <p className="ws-help"><a href="https://github.com/surajgupta130906/arthora/blob/feature/iteration-6-1/docs/ITERATION_6_1.md#zoho-books-india" target="_blank" rel="noreferrer" className="ws-link">Connection guide ↗</a> · Keep credentials on the server.</p> : !accounts ? <Skeleton kind="search" label="Loading accounts…"/> : !accounts.data ?
+      {zoho && !connected ? null : !accounts ? <Skeleton kind="search" label="Loading accounts…"/> : !accounts.data ?
         <button className="ws-link" onClick={()=>attempt(n=>n+1)}>Reload accounts</button> :
         !candidates.length ? <button className="ws-link" onClick={()=>go("accounts")}>Create or activate an account first →</button> :
         <div className="ws-form">
-          <label>Destination account<select value={account} disabled={!!busy||zoho} onChange={e=>{
+          <label>Destination account<select value={account} disabled={!!busy} onChange={e=>{
             if(e.target.value==="manage"){go("accounts");return;}
             select(e.target.value);apply("");setClosing("");rename("");
+            if(zoho){setStart(today);setEnd(today);}
           }}>
             <option value="">Select account</option>{candidates.map(a=><option key={a.id} value={a.id}>{a.name} · #{a.id}</option>)}
             {!zoho && <option value="manage">+ Add or manage bank accounts…</option>}
@@ -211,7 +220,12 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
               onChange={e=>{reset();setStart(e.target.value);setClosing("");}}/></label>
             <label>Through date<input type="date" value={end} min={start} max={today} disabled={!!busy}
               onChange={e=>{reset();setEnd(e.target.value);setClosing("");}}/></label>
-            {!selected && <p role="alert">Activate the configured account first.</p>}
+            {selected && <div className="zoho-range">
+              <span>Quick dates</span>
+              <div className="ws-actions">{[1,7,30].map(days=><button type="button" className="ws-link" key={days}
+                disabled={!!busy} onClick={()=>period(days)}>{days===1?"Today":"Last "+days+" days"}</button>)}</div>
+              {periodIssue && <small role="alert" className="rp-amber">{periodIssue}</small>}
+            </div>}
           </> : <>
           <label>Amount format<select value={layout} disabled={!!busy} onChange={e=>changeLayout(e.target.value)}>
             <option value="signed">Signed (+ in / − out)</option><option value="split">Debit and credit columns</option></select></label>
@@ -260,7 +274,7 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
       {!zoho && !modified && conflicts.length>0 && <StatementConflicts rows={conflicts}
         excluded={excluded} dirty={dirty} busy={!!busy} toggle={toggle} view={view}
         restore={lines=>revise(restoreReferences(edits,lines))}/>}
-      {(!zoho || !!connected) && <div className="ws-actions">
+      {(!zoho || connected) && <div className="ws-actions">
         <ProgressButton busy={busy==="preview"} pending="Checking…" disabled={!ready || !!busy} onClick={()=>submit(false)}>
           {result?"Preview again":zoho?"Preview Zoho entries":"Preview statement"}</ProgressButton>
         {file && <button className="ws-link" disabled={!!busy} onClick={discard}>Clear file · {file.name}</button>}
