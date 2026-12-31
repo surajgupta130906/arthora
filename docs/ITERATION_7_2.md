@@ -137,8 +137,10 @@ and QA loader still work offline. Profile labels this as local test verification
   regularly. Suggestions never change a typed address without confirmation.
 - SMTP registrations check mail routes using DNS. Null MX or a nonexistent
   domain is rejected. A public A or AAAA fallback can be accepted when MX
-  records are absent. Temporary DNS problems ask the user to retry. Only a
-  valid link or code proves access to an inbox.
+  records are absent. If the local DNS check times out or has no responding
+  nameserver, Arthora logs a warning and lets the configured SMTP relay
+  attempt delivery. The account stays pending until the recipient supplies
+  a valid code or uses the verification link. No local inbox fallback occurs.
 - A new registration creates its workspace on successful verification.
   After seven days an unfinished signup expires. The next successful
   registration or `python cleanup_auth.py` clears expired 7.2 signups without

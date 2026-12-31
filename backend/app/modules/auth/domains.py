@@ -1,5 +1,6 @@
 """Domain checks for new accounts. A usable mail route is not proof of ownership."""
 
+import logging
 from functools import lru_cache
 
 import dns.exception
@@ -55,4 +56,8 @@ def check_route(email):
     except (dns.exception.DNSException, OSError):
         result = None
     if not getattr(result, "mx", None):
-        raise HTTPException(503, "We couldn't check the mail server right now. Try again shortly.")
+        # An unavailable local resolver says nothing about the SMTP relay's route.
+        # Registration remains pending until the recipient supplies email proof.
+        logging.getLogger(__name__).warning(
+            "Mail DNS check inconclusive. Deferring delivery to SMTP. Email verification is still required."
+        )

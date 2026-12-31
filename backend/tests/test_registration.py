@@ -58,23 +58,35 @@ def test_bad_signup_stops_before_storage_or_dns(workspace_client, monkeypatch, a
         assert not s.scalar(select(User)) and not s.scalar(select(Organization))
 
 
-@pytest.mark.parametrize(
-    "reply,status",
-    [
-        (dns.resolver.NXDOMAIN(), 422),
-        ([SimpleNamespace(exchange=".", preference=0)], 422),
-        (dns.resolver.NoNameservers(), 503),
-        (dns.exception.Timeout(), 503),
-    ],
-)
-def test_domain_checks_distinguish_temporary_failure(workspace_client, monkeypatch, reply, status):
+@pytest.mark.parametrize("reply", [dns.resolver.NXDOMAIN(), [SimpleNamespace(exchange=".", preference=0)]])
+def test_confirmed_missing_mail_route_rejects_signup(workspace_client, monkeypatch, reply):
     client, db = workspace_client
     dns_mock, send = smtp(monkeypatch, [reply])
-    assert client.post(AUTH + "register", json=dict(SIGNUP, email=EMAIL)).status_code == status
+    assert client.post(AUTH + "register", json=dict(SIGNUP, email=EMAIL)).status_code == 422
     dns_mock.resolve.assert_called_once_with("business.co.in", "MX")
     send.assert_not_called()
     with db() as s:
         assert not s.scalar(select(User))
+
+
+@pytest.mark.parametrize("failure", [dns.resolver.NoNameservers(), dns.exception.Timeout(), OSError()])
+def test_unavailable_dns_still_requires_smtp_proof(workspace_client, monkeypatch, failure, caplog):
+    client, db = workspace_client
+    _, send = smtp(monkeypatch, [failure])
+    if isinstance(failure, OSError):
+        monkeypatch.setattr(domains, "resolver", MagicMock(side_effect=failure))
+    response = client.post(AUTH + "register", json=dict(SIGNUP, email=EMAIL))
+    assert response.status_code == 201 and response.json() == {"step": "verify"}
+    send.assert_called_once()
+    assert "DNS check inconclusive" in caplog.text and EMAIL not in caplog.text
+    code = otp(send)
+    assert code not in response.text and not mail.mailbox(EMAIL, "verify").exists()
+    assert sign(client, email=EMAIL, email_code="incorrect").status_code == 400
+    with db() as s:
+        assert s.scalar(select(User)).email_verified_at is None
+        assert not s.scalar(select(Organization)) and not s.scalar(select(AuthSession))
+    session = headers(sign(client, email=EMAIL, email_code=code))
+    assert client.get(AUTH + "security", headers=session).json()["verification_channel"] == "smtp"
 
 
 def test_dns_fallback_smtp_and_single_workspace(workspace_client, monkeypatch):
