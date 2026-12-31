@@ -6,7 +6,7 @@ import { FactorInput, NewPassword } from "./AuthEntry";
 import { ProgressButton } from "./MotionControls";
 
 type Summary={
-  verified:string; two_factor:boolean; remaining:number;
+  verified:string; verification_channel:"local"|"smtp"; two_factor:boolean; remaining:number;
   sessions:{id:number;device:string;created:string|null;expires:string;current:boolean}[];
   events:{id:number;action:string;device:string;at:string}[];
 };
@@ -69,7 +69,11 @@ export default function AccountSecurity({token,active,end,errorMessage}:Props){
       <button className="ws-secondary" onClick={()=>save([])}>I’ve saved my codes</button>
     </div>}
     {!result?<p role="status">Loading security details…</p>:!data?<p role="alert">Security details unavailable. Refresh to retry.</p>:<>
-      <p className="positive">Email verified · {time(data.verified)}</p>
+      {data.verification_channel==="smtp" ?
+        <p className="positive">Email verified · {time(data.verified)}</p> :
+        <div className="mail-local"><strong>Local test verification · {time(data.verified)}</strong>
+          <span>Confirmed in the development inbox. Real email verification is still required in SMTP mode.</span>
+        </div>}
       <div className="security-options">
         <div className="security-box"><h3><KeyRound size={17}/> Password</h3>
           <p>Changing your password signs you out on every device.</p>

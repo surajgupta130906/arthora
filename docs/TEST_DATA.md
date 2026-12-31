@@ -2,7 +2,7 @@
 
 ## Start here
 
-Use the [Iteration 7 setup](ITERATION_7.md) for the migration and first
+Use the [Iteration 7.2 setup](ITERATION_7_2.md) for the migration and first
 sign-in with an older test account. The loader now reads a real verification
 code from the local development mailbox. Run it on the same machine and
 checkout as the API with `AUTH_MAIL_MODE=local` and `APP_ENV=development`.

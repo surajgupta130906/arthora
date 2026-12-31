@@ -6,6 +6,13 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Iteration 7.2 · Real inbox verification
+
+Branch `feature/iteration-7-2` separates local and SMTP verification, checks
+mail domains and creates new workspaces after confirmation. Install updated
+Python dependencies and migrate from `f71ac02e86bd` to `6a2bf71ec908`.
+[Windows backup, Gmail launcher and local QA](docs/ITERATION_7_2.md)
+
 ## Iteration 7.1 · Email links and local inbox
 
 Branch `feature/iteration-7-1` adds verification and password reset links,

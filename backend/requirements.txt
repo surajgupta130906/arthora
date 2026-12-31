@@ -45,3 +45,6 @@ threadpoolctl==3.8.0
 tzdata==2026.6
 pyotp==2.9.0
 qrcode==8.2
+dnspython==2.9.2
+email-validator==2.4.0
+disposable-email-domains==0.0.308

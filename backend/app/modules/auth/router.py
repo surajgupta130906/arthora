@@ -22,6 +22,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.database.session import get_db
 from app.modules.auth.dependencies import bearer, current_user
 from app.modules.auth.security import (
@@ -31,9 +32,9 @@ from app.modules.auth.security import (
     utc_now,
     verify_password,
 )
-from app.modules.organizations.models import Membership, MembershipRole, Organization
+from app.modules.organizations.models import Membership, Organization
 
-from . import mail
+from . import domains, mail, registration
 from .controls import check_factor, device, limit, record
 from .models import AuthSession, Factor, MailCode, SecurityEvent, User
 
@@ -152,11 +153,18 @@ def register(
     db: Session = Depends(get_db),
 ):
     limit(db, request, "register", data.email, 4)
+    domains.check_registration(data.email)
+    registration.purge_pending(db)
     user = User(
-        email=data.email, full_name=data.full_name, password_hash=hash_password(data.password), is_active=True
+        email=data.email,
+        full_name=data.full_name,
+        password_hash=hash_password(data.password),
+        is_active=True,
+        email_channel=settings.AUTH_MAIL_MODE,
+        pending_workspace=data.organization_name,
+        pending_until=utc_now() + registration.PENDING_LIFETIME,
     )
-    org = Organization(name=data.organization_name, currency="INR", timezone="Asia/Kolkata", is_active=True)
-    db.add_all([user, org])
+    db.add(user)
     try:
         db.flush()
     except IntegrityError:
@@ -164,7 +172,6 @@ def register(
         mail.mark_browser(response, data.email, 0)
         # Avoid disclosing whether the address is already registered.
         return {"step": "verify"}
-    db.add(Membership(user_id=user.id, organization_id=org.id, role=MembershipRole.OWNER))
     mail.send(db, tasks, user, "verify")
     mail.mark_browser(response, user.email, user.id)
     record(db, user, request, "Account registered")
@@ -181,20 +188,24 @@ def login(
     valid = verify_password(
         data.password, user.password_hash if user else "scrypt-v1:" + "00" * 16 + ":" + "00" * 64
     )
-    if not user or not user.is_active or not valid:
+    if valid and user and user.email_channel == "smtp" and settings.AUTH_MAIL_MODE == "local":
+        raise HTTPException(403, "This account requires email delivery. Start Arthora in SMTP mode.")
+    if not registration.available(user) or not valid:
         if user:
             record(db, user, request, "Failed sign-in")
             db.commit()
         raise HTTPException(401, "Invalid email or password")
-    if not user.email_verified_at:
+    if not registration.verified(user):
         if not data.email_code:
+            if settings.AUTH_MAIL_MODE == "smtp" and user.email_channel != "smtp":
+                domains.check_registration(user.email)
             mail.mark_browser(response, user.email, user.id)
             mail.send(db, tasks, user, "verify")
             db.commit()
             return {"step": "verify"}
         mail.consume(db, user, "verify", data.email_code)
         tasks.add_task(mail.clear_local, user.email, "verify", data.email_code)
-        user.email_verified_at = utc_now()
+        registration.activate(db, user)
         revoke(db, user)
         record(db, user, request, "Email verified")
     factor = db.get(Factor, user.id, with_for_update=True)
@@ -221,7 +232,7 @@ def login(
 def forgot(data: Address, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
     limit(db, request, "forgot", data.email, 4)
     user = db.scalar(select(User).where(User.email == data.email, User.is_active.is_(True)).with_for_update())
-    if user:
+    if registration.recoverable(user):
         mail.send(db, tasks, user, "reset")
         record(db, user, request, "Password recovery requested")
     db.commit()
@@ -258,6 +269,8 @@ def link_owner(data, purpose, request, db):
         .where(User.id == user_id, User.email == email, User.is_active.is_(True))
         .with_for_update()
     )
+    if not registration.available(user) or (purpose == "reset" and not registration.recoverable(user)):
+        raise HTTPException(400, "Invalid or expired link. Request a new email.")
     mail.consume(db, user, purpose, code, from_link=True)
     return user, code
 
@@ -265,9 +278,9 @@ def link_owner(data, purpose, request, db):
 @router.post("/verify-link", status_code=204)
 def verify_link(data: MailLink, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
     user, code = link_owner(data, "verify", request, db)
-    if user.email_verified_at:
+    if registration.verified(user):
         raise HTTPException(400, "This email is already verified. Sign in again.")
-    user.email_verified_at = utc_now()
+    registration.activate(db, user)
     revoke(db, user)
     record(db, user, request, "Email verified by link")
     db.commit()
@@ -284,7 +297,7 @@ def reset_link(data: LinkReset, request: Request, tasks: BackgroundTasks, db: Se
 def reset_password(data: Reset, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
     limit(db, request, "reset", data.email)
     user = db.scalar(select(User).where(User.email == data.email, User.is_active.is_(True)).with_for_update())
-    mail.consume(db, user, "reset", data.email_code)
+    mail.consume(db, user if registration.recoverable(user) else None, "reset", data.email_code)
     finish_reset(db, user, data, request, tasks, data.email_code)
 
 
@@ -293,7 +306,7 @@ def finish_reset(db, user, data, request, tasks, code):
     if factor and factor.setup_expires is None and not check_factor(factor, data.factor_code):
         raise HTTPException(400, "Enter a fresh authenticator or recovery code.")
     db.flush()
-    user.email_verified_at = user.email_verified_at or utc_now()
+    registration.activate(db, user)
     replace_password(db, user, data.new_password, request, "Password reset · all sessions revoked")
     tasks.add_task(mail.clear_local, user.email, "reset", code)
     tasks.add_task(mail.deliver, user.email, "password", device(request))
@@ -357,6 +370,7 @@ def overview(
     )
     return dict(
         verified=stamp(user.email_verified_at),
+        verification_channel=user.email_channel or "local",
         two_factor=enabled,
         remaining=len(factor.recoveries) if enabled else 0,
         sessions=[

@@ -56,6 +56,10 @@ class User(Base):
         nullable=True
     )
 
+    email_channel: Mapped[str | None] = mapped_column(String(8))
+    pending_workspace: Mapped[str | None] = mapped_column(String(150))
+    pending_until: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
         nullable=False,
@@ -93,6 +97,7 @@ class MailCode(Base):
     digest: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
     attempts: Mapped[int] = mapped_column(Integer)
+    delivery_channel: Mapped[str | None] = mapped_column(String(8))
 
 
 class Factor(Base):

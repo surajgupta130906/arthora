@@ -133,6 +133,7 @@ def test_smtp_retry_and_redaction(workspace_client, monkeypatch, caplog):
     sleep = MagicMock()
     monkeypatch.setattr(mail.smtplib, "SMTP", connect)
     monkeypatch.setattr(mail, "time", MagicMock(sleep=sleep))
+    monkeypatch.setattr("app.modules.auth.domains.check_route", lambda email: None)
     monkeypatch.setattr(mail.settings, "AUTH_MAIL_MODE", "smtp")
     monkeypatch.setattr(mail.settings, "SMTP_FROM", "test@example.com")
     result = c.post(AUTH + "register", json=SIGNUP)

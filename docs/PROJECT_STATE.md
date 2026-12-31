@@ -5,6 +5,13 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 7.2 · Real inbox verification
+
+Branch `feature/iteration-7-2` separates local and SMTP verification, checks
+mail domains and creates new workspaces after confirmation. Install updated
+Python dependencies and migrate from `f71ac02e86bd` to `6a2bf71ec908`.
+[Windows backup, Gmail launcher and local QA](ITERATION_7_2.md)
+
 ## Iteration 7.1 · Email links and local inbox
 
 Branch `feature/iteration-7-1` adds verification and password reset links,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, Inbox } from "lucide-react";
 import { workspaceClient } from "../services/workspaceApi";
+import { suggestEmail } from "../lib/emailSuggestion";
 import { ProgressButton } from "./MotionControls";
 import "./AccountSecurity.css";
 
@@ -32,6 +33,11 @@ export function NewPassword(){
 export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:Props){
   const [screen,change]=useState<Screen>("login");
   const [email,setEmail]=useState("");
+  const [dismissed,setDismissed]=useState("");
+  const suggestion=email===dismissed ? undefined : suggestEmail(email);
+  function editEmail(value:string){
+    setEmail(value);setDismissed("");fail("");
+  }
   const [busy,wait]=useState(false);
   const [error,fail]=useState("");
   const [message,inform]=useState(notice);
@@ -59,10 +65,14 @@ export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:
   function go(next:Screen,text=""){
     if(next!=="verify" && next!=="factor") password.current="";
     if(next!=="verify" && next!=="reset"){setDeadline(0);setOtp("");}
-    change(next); fail(""); inform(text);
+    change(next); fail(""); inform(text);setDismissed("");
   }
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
+    if (suggestion && (screen==="register" || screen==="forgot")){
+      fail("Check the suggested email address or choose Keep mine to continue.");
+      return;
+    }
     const form=Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>;
     if(form.new_password && form.new_password!==form.repeat){fail("The passwords don’t match.");return;}
     delete form.repeat;
@@ -115,6 +125,7 @@ export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:
             <span>In File Explorer, open <b>backend → .auth-local → inbox.html</b>.
             Bookmark it in this browser for future codes. No email leaves your computer.</span>
           </aside>}
+          {!localMail && <small>Check spam if it hasn’t arrived. Use the same browser for a verification link.</small>}
           {screen==="verify" && <small>Already have an account? Return to sign in.</small>}
         </div>:
           <p>{screen==="factor"?"Open your authenticator app. Each code works once. If you just used one, wait for the next code.":
@@ -123,13 +134,22 @@ export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:
         {error && <div className="ws-alert" role="alert">{error}</div>}
         <form className="ws-form" key={screen} onSubmit={submit}>
           {!code && screen!=="factor" && <label>Email address<input name="email" type="email" value={email} readOnly={busy}
-            onChange={e=>setEmail(e.target.value)} autoComplete="email" required maxLength={255}/></label>}
+            onChange={e=>editEmail(e.target.value)} autoComplete="email" autoCapitalize="none"
+            spellCheck={false} required maxLength={255}/></label>}
+          {!code && screen!=="factor" && suggestion && <aside className="email-suggestion" aria-live="polite">
+            <span>Did you mean <strong>{suggestion}</strong>?</span>
+            <div>
+              <button type="button" className="ws-secondary" disabled={busy} onClick={()=>editEmail(suggestion)}>Use suggestion</button>
+              <button type="button" className="ws-link" disabled={busy} onClick={()=>{setDismissed(email);fail("");}}>Keep mine</button>
+            </div>
+          </aside>}
           {(screen==="register" || screen==="login") && <label>Password<input name="password" type="password"
             placeholder={screen==="register"?"At least 12 characters":""} autoComplete={screen==="login"?"current-password":"new-password"}
             minLength={12} maxLength={128} required/></label>}
           {screen==="register" && <>
             <label>Full name<input name="full_name" maxLength={100} required/></label>
             <label>Business name<input name="organization_name" maxLength={150} required/></label>
+            <small className="ws-help">Your workspace opens after verification. Finish signing up within 7 days.</small>
           </>}
           {code && <label>Email code<input name="email_code" className="auth-otp" inputMode="numeric" pattern="[0-9]{8}"
             autoComplete="one-time-code" value={otp} maxLength={8} required

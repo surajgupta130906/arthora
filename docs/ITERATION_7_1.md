@@ -1,5 +1,8 @@
 # Iteration 7.1 · Email links and local inbox
 
+For the current branch, follow [Iteration 7.2](ITERATION_7_2.md) first.
+The following upgrade instructions apply only to 7.1.
+
 Already on Iteration 7 with `f71ac02e86bd (head)`? You can keep the same
 database, accounts, passwords and dependencies. If you are still on 6.x,
 follow the [Iteration 7 backup and migration steps](ITERATION_7.md#back-up-and-migrate-arthora_dev)

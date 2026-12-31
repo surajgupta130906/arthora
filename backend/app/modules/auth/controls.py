@@ -11,7 +11,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from . import mail
+from . import mail, registration
 from .models import AuthLimit, AuthSession, Factor, MailCode, SecurityEvent
 from .security import token_digest, utc_now
 
@@ -99,6 +99,7 @@ def check_factor(factor, code):
 
 
 def cleanup(db):
+    registration.purge_pending(db)
     now = utc_now()
     for model, condition in (
         (AuthLimit, AuthLimit.expires_at <= now),

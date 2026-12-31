@@ -221,6 +221,7 @@ def test_smtp_delivery_uses_tls_before_login_and_never_returns_code(workspace_cl
     c, _ = workspace_client
     transport = MagicMock()
     monkeypatch.setattr(mail.smtplib, "SMTP", transport)
+    monkeypatch.setattr("app.modules.auth.domains.check_route", lambda email: None)
     for k, v in dict(
         AUTH_MAIL_MODE="smtp",
         SMTP_HOST="mail.example.com",

@@ -43,7 +43,9 @@ def key():
 
 
 def signature(user_id, purpose, code):
-    return hmac.new(key(), f"arthora-mail:{user_id}:{purpose}:{code}".encode(), hashlib.sha256).hexdigest()
+    return hmac.new(
+        key(), f"arthora-mail:{settings.AUTH_MAIL_MODE}:{user_id}:{purpose}:{code}".encode(), hashlib.sha256
+    ).hexdigest()
 
 
 def mailbox(email, purpose):
@@ -51,12 +53,15 @@ def mailbox(email, purpose):
 
 
 def seal(*fields):
-    return Fernet(key()).encrypt(json.dumps(fields).encode()).decode()
+    return Fernet(key()).encrypt(json.dumps([settings.AUTH_MAIL_MODE, *fields]).encode()).decode()
 
 
 def unseal(value, ttl):
     try:
-        return json.loads(Fernet(key()).decrypt(value.encode(), ttl=ttl))
+        fields = json.loads(Fernet(key()).decrypt(value.encode(), ttl=ttl))
+        if not isinstance(fields, list) or fields[:1] != [settings.AUTH_MAIL_MODE]:
+            return []
+        return fields[1:]
     except (InvalidToken, ValueError):
         return []
 
@@ -159,7 +164,11 @@ def clear_local(email, purpose, code):
 def send(db, tasks, user, purpose):
     now = utc_now()
     row = db.get(MailCode, (user.id, purpose), with_for_update=True)
-    if row and row.expires_at > now + LIFETIME - timedelta(minutes=1):
+    if (
+        row
+        and row.delivery_channel == settings.AUTH_MAIL_MODE
+        and row.expires_at > now + LIFETIME - timedelta(minutes=1)
+    ):
         return
     if not row:
         row = MailCode(user_id=user.id, purpose=purpose)
@@ -168,13 +177,19 @@ def send(db, tasks, user, purpose):
     # Do not reissue the previous code, even on a random collision.
     while row.digest and hmac.compare_digest(row.digest, signature(user.id, purpose, code)):
         code = f"{secrets.randbelow(100_000_000):08}"
+    row.delivery_channel = settings.AUTH_MAIL_MODE
     row.digest, row.expires_at, row.attempts = signature(user.id, purpose, code), now + LIFETIME, 0
     tasks.add_task(deliver, user.email, purpose, code, user.id)
 
 
 def consume(db, user, purpose, code, *, from_link=False):
     row = db.get(MailCode, (user.id, purpose), with_for_update=True) if user else None
-    if row and row.expires_at > utc_now() and row.attempts < 5:
+    if (
+        row
+        and row.delivery_channel == settings.AUTH_MAIL_MODE
+        and row.expires_at > utc_now()
+        and row.attempts < 5
+    ):
         if hmac.compare_digest(row.digest, signature(user.id, purpose, code)):
             db.delete(row)
             return
