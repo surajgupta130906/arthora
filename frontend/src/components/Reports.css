@@ -123,3 +123,15 @@
 .zoho-info small,.zoho-range span { font-size:13px; color:var(--muted); }
 .reports .zoho-range { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:8px 18px; }
 .reports .zoho-range .ws-actions { margin:0; }
+
+.reports .zoho-monitor { margin:16px 0; padding:16px; border:1px solid var(--border); border-radius:14px; }
+.zoho-monitor :is(h3,.ws-link) { display:inline-flex; align-items:center; gap:7px; margin:0; }
+.zoho-monitor h3 { font-size:16px; }
+.zoho-monitor .monitor-settings { display:flex; align-items:end; flex-wrap:wrap; gap:12px; }
+.monitor-settings label { flex:1 1 170px; min-width:0; }
+.monitor-times { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:12px; margin:16px 0; }
+.monitor-times span { color:var(--muted); font-size:13px; }
+.monitor-times b { display:block; color:var(--text); margin-top:4px; font-size:14px; }
+.monitor-summary { background:var(--tint); border-radius:10px; font-size:14px; padding:14px; }
+.zoho-monitor summary { cursor:pointer; margin-top:12px; font-size:14px; color:var(--accent-text); }
+.zoho-monitor .report-row span { flex:1 1 190px; }

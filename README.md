@@ -6,6 +6,13 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Iteration 6.4 · Scheduled Zoho checks
+
+Branch `feature/iteration-6-4` adds opt-in, owner-managed read-only checks,
+recent results and overdue warnings. Use the [local migration and worker guide](docs/ITERATION_6_4.md).
+The new revision `e8a40619cb72` follows `d604f8ab72c1`. Posting still requires
+a fresh preview and explicit confirmation. Tests use simulated provider data.
+
 ## Iteration 6.3 · Zoho Books India connections
 
 Branch `feature/iteration-6-3` adds multiple server-managed destinations,
@@ -43,7 +50,7 @@ The new revision is `d604f8ab72c1`. No new packages are required from 5.6.
 - In a writable workspace, preview a signed or debit/credit statement.
   Map the columns, check possible matches and compare the projected closing
   balance before saving. [Test with fictional records](docs/TEST_DATA.md#iteration-6).
-- Iteration 6.0 used file imports. Automatic provider sync remains open.
+- Iteration 6.0 used file imports. Scheduled checks are available from 6.4.
 
 ## Iteration 5.6 · Workspace navigation and feedback
 

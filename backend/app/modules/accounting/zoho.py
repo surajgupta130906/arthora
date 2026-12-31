@@ -75,7 +75,7 @@ def movement(row, period, route):
     return ref, day, format(amount, "f"), kind.replace("_", " ").capitalize(), row.get("description") or row.get("payee") or ""
 
 
-def fetch(period, route):
+def fetch(period, route, *, allow_empty=False):
     params = dict(organization_id=route.organization_id, account_id=route.bank_id,
                   date_start=str(period.start), date_end=str(period.end), sort_column="date", per_page=200)
     deadline = monotonic() + 21
@@ -115,6 +115,8 @@ def fetch(period, route):
     except (httpx.HTTPError, InvalidOperation, ValueError, KeyError, TypeError, AttributeError):
         raise HTTPException(502, "Could not verify the complete Zoho response. No entries saved.") from None
     if not rows:
+        if allow_empty:
+            return None
         raise HTTPException(422, "No eligible Zoho entries in this period.")
     stream = StringIO()
     writer = csv.writer(stream)

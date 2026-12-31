@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.modules.auth.dependencies import workspace_member, writable_workspace
 from app.modules.organizations.models import Membership
-from . import journal, zoho
+from . import journal, monitor, zoho
 from .reports import cash_report, open_items
 from .statements import Confirmation, Statement, reconcile
 
@@ -90,3 +90,19 @@ def zoho_preview(payload: zoho.Period, member: Membership = Depends(writable_wor
 def zoho_confirm(payload: zoho.Approval, member: Membership = Depends(writable_workspace),
                  db: Session = Depends(get_db)):
     return zoho.review(db, member, payload)
+
+
+@router.get("/statements/zoho/monitor/{account_id}")
+def schedule_status(account_id: int, member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    return monitor.status(db, member, account_id)
+
+
+@router.put("/statements/zoho/monitor/{account_id}")
+def schedule_checks(account_id: int, payload: monitor.Preferences,
+                    member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    return monitor.configure(db, member, account_id, payload)
+
+
+@router.post("/statements/zoho/monitor/{account_id}/check")
+def check_account(account_id: int, member: Membership = Depends(writable_workspace), db: Session = Depends(get_db)):
+    return monitor.check_now(db, member, account_id)

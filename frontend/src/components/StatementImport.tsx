@@ -1,3 +1,4 @@
+import ZohoMonitor from "./ZohoMonitor";
 import ZohoStatus, { type ZohoSetup } from "./ZohoStatus";
 import StatementConflicts from "./StatementConflicts";
 import { initialQuery, type Query } from "../lib/recordQuery";
@@ -58,7 +59,9 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
   const activeAccounts=accounts?.data?.filter(a=>a.is_active) ?? [];
   const mapped=connection?.data?.accounts??[];
   const candidates=zoho?activeAccounts.filter(a=>mapped.some(m=>m.account_id===a.id)):activeAccounts;
-  const selected=candidates.find(a=>a.id===Number(account));
+  // A single connection may finish loading after the source has changed.
+  const destination=zoho && mapped.length===1?String(mapped[0].account_id):account;
+  const selected=candidates.find(a=>a.id===Number(destination));
   const choices=profiles?.data?.filter(p=>p.account_id===Number(account)) ?? [];
   const profile=choices.find(p=>p.id===Number(profileId));
   const connected=mapped.length>0;
@@ -196,18 +199,18 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
         {!zoho && <button className="ws-link" onClick={template}>Download example CSV</button>}</div>
       <div className="ws-form">
         <label>Import source<select value={zoho?"zoho":"csv"} disabled={!!busy}
-          onChange={e=>{const on=e.target.value==="zoho";discard();choose("");setZoho(on);select(on&&mapped.length===1?String(mapped[0].account_id):"");
+          onChange={e=>{const on=e.target.value==="zoho";discard();choose("");setZoho(on);select("");
             setStart(today);setEnd(today);}}>
           <option value="csv">CSV file</option><option value="zoho">Zoho Books India</option></select></label>
       </div>
       {zoho ? <ZohoStatus data={connection?.data} loading={!connection} busy={!!busy}
-        retry={()=>{discard();select("");attempt(n=>n+1);}} orgId={orgId} account={Number(account)} accounts={activeAccounts}/> :
+        retry={()=>{discard();select("");attempt(n=>n+1);}} orgId={orgId} account={Number(destination)} accounts={activeAccounts}/> :
       <p className="ws-help">Use a comma, semicolon or tab-separated export for one INR account. Each row needs a unique reference and a date in DD/MM/YYYY or YYYY-MM-DD. Up to 1,000 rows and 1 MB. Use the example only in a test workspace.</p>}
       {zoho && !connected ? null : !accounts ? <Skeleton kind="search" label="Loading accounts…"/> : !accounts.data ?
         <button className="ws-link" onClick={()=>attempt(n=>n+1)}>Reload accounts</button> :
         !candidates.length ? <button className="ws-link" onClick={()=>go("accounts")}>Create or activate an account first →</button> :
         <div className="ws-form">
-          <label>Destination account<select value={account} disabled={!!busy} onChange={e=>{
+          <label>Destination account<select value={destination} disabled={!!busy || (zoho && mapped.length===1)} onChange={e=>{
             if(e.target.value==="manage"){go("accounts");return;}
             select(e.target.value);apply("");setClosing("");rename("");
             if(zoho){setStart(today);setEnd(today);}
@@ -233,7 +236,11 @@ export default function StatementImport({token,orgId,revision,active,refresh,go}
             onChange={e=>{reset();setFile(e.target.files?.[0]);setClosing("");}}/></label>
           </>}
         </div>}
-      {!zoho && formatHint && <p role="status" className="ws-help">{formatHint}</p>}
+      {zoho && selected && <ZohoMonitor key={orgId+"-"+selected.id} token={token}
+        path={base+"/statements/zoho/monitor/"+selected.id} active={active} busy={!!busy}
+        applyDates={(from,to)=>{reset();setClosing("");setStart(from);setEnd(to);
+          setFormatHint("Dates selected. Preview Zoho entries to check the latest amounts.");}}/>}
+      {formatHint && <p role="status" className="ws-help">{formatHint}</p>}
       {!zoho && selected && choices.length>0 && <div className="ws-form mapping-tools">
         <label>Saved mapping<select value={profileId} disabled={!!busy} onChange={e=>apply(e.target.value)}>
           <option value="">Detect columns automatically</option>

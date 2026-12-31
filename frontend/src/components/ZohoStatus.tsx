@@ -7,7 +7,7 @@ export type ZohoSetup={
 
 const messages={
   inactive:"No mapped account is active in this workspace. Check the destination in Cash accounts.",
-  disabled:"No Zoho account is configured here. You can still import a CSV.",
+  disabled:"No Zoho account is configured here. Connect an account to enable scheduled checks, or import a CSV.",
   invalid:"The server could not read the Zoho settings. Ask the operator to check the account mappings and credentials.",
   owner_only:"Only the workspace owner can import from Zoho Books. You can still import a CSV.",
   configured:"Choose a linked account and preview up to 31 days. Arthora checks Zoho again before posting here.",
@@ -28,7 +28,7 @@ export default function ZohoStatus({data,loading,busy,retry,orgId,account,accoun
     </div>
     <p className="ws-help" role="status">{loading?"Checking server settings…":data?messages[data.state]:
         "Couldn’t load server settings. Recheck setup or switch to CSV."}</p>
-    {current && <small>{current.automatic_renewal?"Automatic access renewal":"Manual access renewal"} · Only preview and confirmation contact Zoho.</small>}
+    {current && <small>{current.automatic_renewal?"Automatic access renewal":"Manual access renewal"} · Scheduled checks, preview and confirmation read from Zoho.</small>}
     {data && data.state!=="owner_only" && <details>
       <summary>Connection setup</summary>
       <p>Give your server operator the workspace and destination IDs below. Keep Zoho credentials on the server.</p>
