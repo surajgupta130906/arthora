@@ -126,7 +126,7 @@ export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:
             Bookmark it in this browser for future codes. No email leaves your computer.</span>
           </aside>}
           {!localMail && <small>Check spam if it hasn’t arrived. Use the same browser for a verification link.</small>}
-          {screen==="verify" && <small>Already have an account? Return to sign in.</small>}
+          {screen==="verify" && <small>Tried this address before? Sign in with your original password to resume. Repeating sign-up with a different password won’t send a code.</small>}
         </div>:
           <p>{screen==="factor"?"Open your authenticator app. Each code works once. If you just used one, wait for the next code.":
             screen==="forgot"?"Enter the email address you use for Arthora.":"Manage cash, upcoming payments and business decisions in one place."}</p>}

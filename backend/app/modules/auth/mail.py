@@ -109,7 +109,14 @@ def recognize(request, response, tasks, user, label):
     cookie(response, name, seal(*expected), age)
 
 
+def trace(message, *args):
+    # Development diagnostics only. Never include recipients, provider replies or codes.
+    if settings.APP_ENV in ("development", "test"):
+        logging.getLogger("uvicorn.error").info("Arthora mail: " + message, *args)
+
+
 def deliver(email, purpose, value, user_id=None):
+    trace("Starting %s via %s.", purpose, settings.AUTH_MAIL_MODE)
     url = None
     if purpose in ("verify", "reset"):
         token = seal("mail-link", purpose, user_id, email, value)
@@ -127,6 +134,7 @@ def deliver(email, purpose, value, user_id=None):
     msg.set_content(plain)
     msg.add_alternative(html, subtype="html")
     # Retries run after the HTTP response. Never log the server reply or message.
+    accepted = False
     for attempt, delay in enumerate((0, 2, 8), 1):
         if delay:
             time.sleep(delay)
@@ -136,8 +144,22 @@ def deliver(email, purpose, value, user_id=None):
                 if settings.SMTP_USERNAME:
                     smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD.get_secret_value())
                 smtp.send_message(msg)
+                accepted = True
+                trace("SMTP accepted %s. Check the recipient inbox and spam folder.", purpose)
             return
         except (OSError, smtplib.SMTPException, ValueError) as exc:
+            if accepted:
+                # Failure during QUIT must not repeat an already accepted message.
+                return
+            status = getattr(exc, "smtp_code", None)
+            if isinstance(exc, smtplib.SMTPRecipientsRefused):
+                status = next((code for code, _ in exc.recipients.values()), None)
+            trace(
+                "SMTP attempt %d failed (%s, status %s).",
+                attempt,
+                type(exc).__name__,
+                status or "unavailable",
+            )
             permanent = isinstance(
                 exc, (ValueError, ssl.SSLCertVerificationError, smtplib.SMTPNotSupportedError)
             )
@@ -169,6 +191,7 @@ def send(db, tasks, user, purpose):
         and row.delivery_channel == settings.AUTH_MAIL_MODE
         and row.expires_at > now + LIFETIME - timedelta(minutes=1)
     ):
+        trace("Skipped %s during the 60-second cooldown. Use the latest message.", purpose)
         return
     if not row:
         row = MailCode(user_id=user.id, purpose=purpose)

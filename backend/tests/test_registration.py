@@ -244,3 +244,69 @@ def test_local_upgrade_gates_backup_and_checks_revision(monkeypatch, tmp_path):
     with pytest.raises(SystemExit, match="Expected"):
         tool.upgrade(None, tmp_path)
     assert len(calls) == 3
+
+
+def test_repeat_signup_resends_only_with_original_password(workspace_client, monkeypatch, caplog):
+    client, db = workspace_client
+    _, send = smtp(monkeypatch, [MX] * 5)
+    caplog.set_level("INFO")
+    signup = dict(SIGNUP, email=EMAIL)
+    first = client.post(AUTH + "register", json=signup)
+    original_code = otp(send)
+    assert first.status_code == 201 and send.call_count == 1
+    assert client.post(AUTH + "register", json=signup).json() == first.json()
+    assert send.call_count == 1
+    with db.begin() as s:
+        s.scalar(select(MailCode)).expires_at = utc_now() - timedelta(seconds=1)
+    wrong = client.post(AUTH + "register", json=dict(signup, password=NEW))
+    assert wrong.status_code == 201 and wrong.json() == first.json() and send.call_count == 1
+    client.cookies.clear()
+    again = client.post(AUTH + "register", json=dict(signup, organization_name="Different"))
+    assert again.status_code == 201 and again.json() == first.json()
+    assert send.call_count == 2
+    fresh = otp(send)
+    assert fresh != original_code and fresh not in caplog.text and EMAIL not in caplog.text
+    with db() as s:
+        assert s.scalar(select(User)).pending_workspace == SIGNUP["organization_name"]
+        assert not s.scalar(select(Organization)) and not s.scalar(select(AuthSession))
+    assert sign(client, email=EMAIL, email_code=original_code).status_code == 400
+    body = send.call_args.args[0].get_body(preferencelist=("plain",)).get_content()
+    token = body.split("#arthora-verify=")[1].split()[0]
+    assert client.post(AUTH + "verify-link", json={"token": token}).status_code == 204
+    with db() as s:
+        assert len(s.scalars(select(Organization)).all()) == 1
+    assert "SMTP accepted" in caplog.text and "cooldown" in caplog.text
+
+
+def test_verified_repeat_registration_sends_nothing(workspace_client, monkeypatch):
+    client, db = workspace_client
+    _, send = smtp(monkeypatch, [MX, MX])
+    payload = dict(SIGNUP, email=EMAIL)
+    first = client.post(AUTH + "register", json=payload)
+    assert "access_token" in sign(client, email=EMAIL, email_code=otp(send)).json()
+    send.reset_mock()
+    second = client.post(AUTH + "register", json=payload)
+    assert second.json() == first.json() and second.status_code == 201
+    send.assert_not_called()
+    with db() as s:
+        assert len(s.scalars(select(User)).all()) == 1 and not s.scalar(select(MailCode))
+
+
+def test_mail_trace_redacts_rejection_and_avoids_duplicate_on_quit(workspace_client, monkeypatch, caplog):
+    caplog.set_level("INFO")
+    smtp_mock = MagicMock()
+    monkeypatch.setattr(settings, "AUTH_MAIL_MODE", "smtp")
+    monkeypatch.setattr(settings, "SMTP_FROM", "test@example.com")
+    monkeypatch.setattr(mail.smtplib, "SMTP", smtp_mock)
+    connection = smtp_mock.return_value
+    send = connection.__enter__.return_value.send_message
+    send.side_effect = smtplib.SMTPRecipientsRefused({EMAIL: (550, b"private rejection")})
+    mail.deliver(EMAIL, "verify", "12345678", 1)
+    assert "status 550" in caplog.text and send.call_count == 1
+    assert all(raw not in caplog.text for raw in (EMAIL, "12345678", "private rejection"))
+    send.reset_mock()
+    send.side_effect = None
+    connection.__exit__.side_effect = smtplib.SMTPServerDisconnected("private detail")
+    mail.deliver(EMAIL, "verify", "12345678", 1)
+    assert "SMTP accepted verify" in caplog.text and send.call_count == 1
+    assert "private detail" not in caplog.text

@@ -155,26 +155,39 @@ def register(
     limit(db, request, "register", data.email, 4)
     domains.check_registration(data.email)
     registration.purge_pending(db)
-    user = User(
-        email=data.email,
-        full_name=data.full_name,
-        password_hash=hash_password(data.password),
-        is_active=True,
-        email_channel=settings.AUTH_MAIL_MODE,
-        pending_workspace=data.organization_name,
-        pending_until=utc_now() + registration.PENDING_LIFETIME,
-    )
-    db.add(user)
-    try:
-        db.flush()
-    except IntegrityError:
-        db.rollback()
-        mail.mark_browser(response, data.email, 0)
-        # Avoid disclosing whether the address is already registered.
-        return {"step": "verify"}
+    existing = select(User).where(User.email == data.email).with_for_update()
+    user = db.scalar(existing)
+    created = False
+    if user is None:
+        user = User(
+            email=data.email,
+            full_name=data.full_name,
+            password_hash=hash_password(data.password),
+            is_active=True,
+            email_channel=settings.AUTH_MAIL_MODE,
+            pending_workspace=data.organization_name,
+            pending_until=utc_now() + registration.PENDING_LIFETIME,
+        )
+        db.add(user)
+        try:
+            db.flush()
+            created = True
+        except IntegrityError:
+            db.rollback()
+            # A concurrent signup may have inserted the same email.
+            user = db.scalar(existing)
+            if user is None:
+                raise
+    if not created:
+        # Repeat signup may resume verification, never replace the stored details.
+        matches = verify_password(data.password, user.password_hash)
+        if not matches or not registration.available(user) or registration.verified(user):
+            mail.mark_browser(response, data.email, 0)
+            mail.trace("Signup skipped. No code sent. Use Sign in with the original password.")
+            return {"step": "verify"}
     mail.send(db, tasks, user, "verify")
     mail.mark_browser(response, user.email, user.id)
-    record(db, user, request, "Account registered")
+    record(db, user, request, "Account registered" if created else "Verification requested again")
     db.commit()
     return {"step": "verify"}
 

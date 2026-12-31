@@ -116,6 +116,27 @@ deployment settings, a stable encryption key, database TLS and a trusted
 public HTTPS origin. A sender login or successful SMTP submission alone
 does not establish inbox delivery.
 
+### If a verification email is missing
+
+Registration returns the same response for new and existing addresses to protect
+account privacy. A 201 response alone does not confirm mail delivery. If you
+already registered, use **Back to sign in** with the original password. For an
+unfinished signup, a repeat request with that password can send another code
+after the 60-second cooldown. It preserves the original name and workspace.
+
+Check the backend terminal for **Arthora mail** messages in development.
+
+- **Signup skipped** means no email was requested. Try signing in or use the
+  password recovery option in the original mail mode.
+- **Cooldown** means the previous email is still current. Wait until the
+  timer ends and request one new code.
+- **Starting verify via local** means the development inbox is active. Use
+  the Gmail launcher for SMTP delivery.
+- **SMTP accepted verify** means the mail server accepted the message. Check
+  the exact recipient address, spam folder and any bounce in the sender inbox.
+- **SMTP attempt failed** includes the error class and numeric status when
+  available. Share only those details for support. Never share a code or app password.
+
 ## Option B · Continue using your QA account
 
 In the backend terminal run
