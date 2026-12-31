@@ -5,6 +5,14 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 7 · Account security
+
+Branch `feature/iteration-7` introduces email verification before private
+workspace access, password recovery, optional authenticator 2FA with recovery
+codes, session controls, rate limits and recent security activity. Upgrade
+Python requirements and migrate to `f71ac02e86bd` before signing in.
+[Windows setup, local verification codes and testing](ITERATION_7.md)
+
 ## Iteration 6.4 · Scheduled Zoho checks
 
 Branch `feature/iteration-6-4` adds opt-in, owner-managed read-only checks,
@@ -383,7 +391,7 @@ receipts. These results do not validate performance for real businesses.
 1. Validate with permissioned, representative histories, including overdue
    and unpaid invoices, and operate the worker in the deployment environment.
 2. Validate Zoho with a test organisation. Verify token renewal and workspace routing against the provider, then validate the scheduled worker against a controlled test account before rollout.
-3. Harden authentication, rate limiting, session cleanup and production security.
+3. Validate SMTP delivery, key recovery, proxy limits and scheduled security cleanup in staging.
 4. Run deployment and hosted integration tests; document
    setup, operating limits and recovery procedures.
 

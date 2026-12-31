@@ -19,7 +19,9 @@ def sqlite_bigint(_type, compiler, **kw):
 
 
 @pytest.fixture
-def workspace_client():
+def workspace_client(tmp_path, monkeypatch):
+    from app.modules.auth import mail
+    monkeypatch.setattr(mail, "LOCAL", tmp_path)
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
 
     @event.listens_for(engine, "connect")
@@ -47,7 +49,13 @@ def register(client, email, name):
         "full_name": name, "organization_name": name,
     })
     assert response.status_code == 201, response.text
-    headers = {"Authorization": "Bearer " + response.json()["access_token"]}
+    from app.modules.auth import mail
+    assert response.json()=={"step":"verify"}
+    code = mail.mailbox(email.lower(), "verify").read_text()
+    result = client.post("/api/v1/auth/login",json={
+        "email":email, "password":"a long test password", "email_code":code})
+    assert result.status_code==200
+    headers = {"Authorization": "Bearer " + result.json()["access_token"]}
     me = client.get("/api/v1/auth/me", headers=headers).json()
     return headers, me["workspaces"][0]["id"], me["id"]
 

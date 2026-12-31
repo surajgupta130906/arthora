@@ -1,3 +1,5 @@
+import AccountSecurity from "./AccountSecurity";
+import AuthEntry from "./AuthEntry";
 import Reports from "./Reports";
 import { ProgressButton, Skeleton } from "./MotionControls";
 import WorkspaceSearch from "./WorkspaceSearch";
@@ -19,7 +21,6 @@ import { useCallback, useEffect, useImperativeHandle, type Ref, useRef, useState
 import { flushSync } from "react-dom";
 import axios from "axios";
 import {
-  ArrowRight,
   ChartNoAxesCombined, CircleHelp, FlaskConical,
   LogOut, Target,
 } from "lucide-react";
@@ -58,11 +59,9 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
 }) {
   const [token, setToken] = useState(() => sessionStorage.getItem("arthora-session") ?? "");
   const [identity, setIdentity] = useState<WorkspaceIdentity | null>(null);
-  const [register, setRegister] = useState(false);
   const [orgId, setOrgId] = useState<number | null>(null);
   const { page, navigate, presets, renderSection, resetSections, insightView, switchInsight, openInsight, back, previous, review } = useSectionNavigation<Page>("Overview");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const budgetEditor = useRef<BudgetEditor>(null);
   const [revision, setRevision] = useState(0);
   const updates = useRef<BroadcastChannel | null>(null);
@@ -95,46 +94,33 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
     updates.current?.postMessage(orgId);
   }, [orgId]);
 
-  async function authenticate(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setBusy(true); setError("");
-    try {
-      const { data } = await workspaceClient("").post<{ access_token: string }>(
-        `/auth/${register ? "register" : "login"}`, Object.fromEntries(new FormData(e.currentTarget)));
-      sessionStorage.setItem("arthora-session", data.access_token); setToken(data.access_token);
-    } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+  const clearSession=useCallback((message:string)=>{
+    sessionStorage.removeItem("arthora-session");
+    setToken("");setIdentity(null);setOrgId(null);resetSections();setError(message);
+  },[resetSections]);
+  useEffect(()=>{
+    if(!token) return;
+    const expired=()=>clearSession("Session ended. Sign in again.");
+    const check=()=>{
+      if(!document.hidden) workspaceClient(token).get("/auth/me").catch(()=>{});
+    };
+    window.addEventListener("arthora-session-ended",expired);
+    window.addEventListener("focus",check);
+    const timer=window.setInterval(check,60000);
+    return ()=>{
+      window.removeEventListener("arthora-session-ended",expired);
+      window.removeEventListener("focus",check);
+      window.clearInterval(timer);
+    };
+  },[token,clearSession]);
+  async function logout(){
+    try{await workspaceClient(token).post("/auth/logout");clearSession("");}
+    catch{clearSession("Local session cleared. Server sign-out could not be confirmed.");}
   }
-  async function logout() {
-    try { await workspaceClient(token).post("/auth/logout"); }
-    catch { setError("Local session cleared. Server sign-out could not be confirmed."); }
-    finally {
-      sessionStorage.removeItem("arthora-session"); setToken(""); setIdentity(null);
-      setOrgId(null); resetSections();
-    }
-  }
-  if (!identity || !orgId) return <main className="ws-auth">
-    <section className="ws-auth-card">
-      <div className="ws-mark"><img src="/arthora.svg" alt=""/> ARTHORA</div>
-      <h1>{token ? "Opening workspace" : register ? "Create your business workspace" : "Sign in to your workspace"}</h1>
-      <p>Manage cash, upcoming payments and business decisions in one place.</p>
-      {error && <div className="ws-alert" role="alert">{error}</div>}
-      {!token && <>
-        <form className="ws-form" onSubmit={authenticate}>
-          <label>Email address<input name="email" type="email" autoComplete="email" required /></label>
-          <label>Password<input name="password" type="password" minLength={12} maxLength={128}
-            autoComplete={register ? "new-password" : "current-password"} required /></label>
-          {register && <>
-            <label>Full name<input name="full_name" maxLength={100} required /></label>
-            <label>Business name<input name="organization_name" maxLength={150} required /></label>
-          </>}
-          <ProgressButton busy={busy} pending={register ? "Creating…" : "Signing in…"}>{register ? "Create workspace" : "Sign in"} <ArrowRight size={16}/></ProgressButton>
-        </form>
-        <button className="ws-link" onClick={() => { setRegister(!register); setError(""); }}>
-          {register ? "Already registered? Sign in" : "New business? Create an account"}
-        </button>
-      </>}
-      <button className="ws-link" onClick={onBack}>← Back to Arthora home</button>
-    </section>
-  </main>;
+  if (!identity || !orgId) return <AuthEntry key={token?"opening":"sign-in"} opening={!!token}
+    onBack={onBack} notice={error} errorMessage={errorMessage} signedIn={value=>{
+      sessionStorage.setItem("arthora-session",value);setError("");setToken(value);
+    }}/>;
 
   const org = identity.workspaces.find(w => w.id === orgId);
   const alerts = <Alerts userId={identity.id} token={token} orgId={orgId} writable={org?.role !== "viewer"} revision={revision}
@@ -166,13 +152,15 @@ export default function WorkspaceApp({ onBack, dark, onToggleTheme }: {
           reviewPayment={item => navigate("Decision Lab", undefined, item)} writable={org?.role !== "viewer"} dark={dark} onNavigate={navigate} token={token} orgId={orgId} revision={revision} />)}
         {renderSection("Reports", <Reports token={token} orgId={orgId} revision={revision} go={navigate}
           writable={org?.role !== "viewer"} refresh={refreshWorkspace} name={org?.name ?? "Workspace"}/>)}
-        {renderSection("Profile", <section className="panel ws-card ws-form">
+        {renderSection("Profile", <><section className="panel ws-card ws-form">
           <h2>Account details</h2><p>{identity.full_name}</p><p>{identity.email}</p>
           <label>Business workspace<select value={orgId} onChange={e => { resetSections(); setOrgId(Number(e.target.value)); }}>
             {identity.workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select></label>
           <button className="ws-secondary" onClick={logout}><LogOut size={16}/> Sign out</button>
-        </section>)}
+        </section>
+        <AccountSecurity token={token} active={page==="Profile"} errorMessage={errorMessage}
+          end={()=>clearSession("Password changed. Sign in again on each device.")}/></>)}
       </div>
   </AppShell>;
 }

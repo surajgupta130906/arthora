@@ -6,6 +6,14 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Iteration 7 · Account security
+
+Branch `feature/iteration-7` introduces email verification before private
+workspace access, password recovery, optional authenticator 2FA with recovery
+codes, session controls, rate limits and recent security activity. Upgrade
+Python requirements and migrate to `f71ac02e86bd` before signing in.
+[Windows setup, local verification codes and testing](docs/ITERATION_7.md)
+
 ## Iteration 6.4 · Scheduled Zoho checks
 
 Branch `feature/iteration-6-4` adds opt-in, owner-managed read-only checks,

@@ -44,3 +44,6 @@ Thumbs.db
 
 # Locally trained artifacts and evaluation data
 artifacts/
+
+# Local authentication mailbox and encryption key
+backend/.auth-local/

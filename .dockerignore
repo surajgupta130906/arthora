@@ -12,6 +12,7 @@
 **/dist
 **/.vite
 
+**/.auth-local
 **/.env
 **/.env.*
 **/*.pem

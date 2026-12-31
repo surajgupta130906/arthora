@@ -2,6 +2,11 @@
 
 ## Start here
 
+Use the [Iteration 7 setup](ITERATION_7.md) for the migration and first
+sign-in with an older test account. The loader now reads a real verification
+code from the local development mailbox. Run it on the same machine and
+checkout as the API with `AUTH_MAIL_MODE=local` and `APP_ENV=development`.
+
 Use the local FastAPI server connected to the local development database
 (`arthora_dev` for the existing Windows setup). Do not run the loader against a
 backend connected to the production database. From the repository root, with
@@ -140,7 +145,7 @@ and make a fresh QA workspace for each destructive or incompatible scenario.
 | Alerts | Double-delay scenario should identify the D+8 shortage and affected commitments. Alert delivery and deduplication are pending. |
 | Reports | Export current figures and compare the report against the verified baseline. Apply filters and check that cancelled items and duplicates are handled. |
 | Accounting integration | Use fictional CSV/reference records for mapping, ID-based deduplication, failed imports and reconciliation. Connector-specific testing needs a sandbox connection once implemented. |
-| Account verification and security | Test email confirmation before access, expired/reused verification token, password reset, rate limits, revocation, optional MFA and role restrictions as those capabilities become available. Use a controlled test mailbox for actual email delivery. |
+| Account verification and security | Test email confirmation before access, expired or reused codes, password reset, rate limits, remote sign-out and optional 2FA. See [the security checklist](ITERATION_7.md#test-with-a-disposable-account). Use a controlled test mailbox for actual email delivery. |
 
 The dataset deliberately contains a cancelled order, paid and cancelled bills,
 a recurring flag, a new customer without history, variable historical delays,

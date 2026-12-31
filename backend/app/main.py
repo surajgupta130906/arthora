@@ -2,7 +2,10 @@ from pathlib import Path
 
 from fastapi.staticfiles import StaticFiles
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -26,6 +29,27 @@ app = FastAPI(
     description="Financial intelligence and operational planning API",
     version=settings.APP_VERSION
 )
+
+@app.exception_handler(RequestValidationError)
+async def safe_validation(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/api/v1/auth/"):
+        return JSONResponse(status_code=422, content={"detail":[
+            {"loc":list(error["loc"]), "msg":error["msg"]} for error in exc.errors()]})
+    return await request_validation_exception_handler(request, exc)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+    if settings.APP_ENV in ("production", "staging"):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
+
 
 app.include_router(demo_router)
 app.include_router(auth_router)

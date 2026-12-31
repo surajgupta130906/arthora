@@ -11,9 +11,16 @@ export type RecordKind = "accounts" | "transactions" | "expected-payments" | "bu
 export type FinancialRecord = Record<string, string | number | boolean | null>;
 
 export function workspaceClient(token: string) {
-  return axios.create({
+  const client=axios.create({
     baseURL: "/api/v1",
     timeout: 30000,
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
+  if(token) client.interceptors.response.use(response=>response,error=>{
+    if(error.response?.status===401 && sessionStorage.getItem("arthora-session")===token){
+      window.dispatchEvent(new Event("arthora-session-ended"));
+    }
+    return Promise.reject(error);
+  });
+  return client;
 }

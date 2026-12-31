@@ -16,7 +16,7 @@ def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bear
     if credentials:
         user = db.scalar(select(User).join(AuthSession, AuthSession.user_id == User.id).where(
             AuthSession.token_hash == token_digest(credentials.credentials),
-            AuthSession.expires_at > utc_now(), User.is_active.is_(True)))
+            AuthSession.expires_at > utc_now(), User.email_verified_at.is_not(None), User.is_active.is_(True)))
         if user:
             return user
     raise HTTPException(401, "Authentication required", headers={"WWW-Authenticate": "Bearer"})

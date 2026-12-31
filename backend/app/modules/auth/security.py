@@ -36,8 +36,8 @@ def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def issue_session(db: Session, user_id: int) -> tuple[str, datetime]:
+def issue_session(db: Session, user_id: int, device: str) -> tuple[str, datetime]:
     token = secrets.token_urlsafe(32)
     expires = utc_now() + timedelta(hours=12)
-    db.add(AuthSession(user_id=user_id, token_hash=token_digest(token), expires_at=expires))
+    db.add(AuthSession(user_id=user_id, token_hash=token_digest(token), expires_at=expires, device=device, created_at=utc_now()))
     return token, expires

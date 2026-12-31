@@ -43,3 +43,5 @@ scikit-learn==1.10.0
 scipy==1.18.1
 threadpoolctl==3.8.0
 tzdata==2026.6
+pyotp==2.9.0
+qrcode==8.2

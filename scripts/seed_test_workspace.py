@@ -4,6 +4,7 @@ Run from the repository root: python scripts/seed_test_workspace.py
 Only standard-library modules are required. Each run creates a fresh workspace.
 """
 import argparse
+import time
 import csv
 import io
 import json
@@ -62,10 +63,26 @@ def seed(api, output_dir, minimal=False):
     password = secrets.token_urlsafe(18) + "Qa1!"
     business = "QA | Nalanda Office Supplies | " + suffix
     print("\nCreating a new, fictional QA workspace on the LOCAL backend.", flush=True)
-    api.token = api.request("POST", "/auth/register", {
+    api.request("POST", "/auth/register", {
         "email": email, "password": password, "full_name": "QA Business Owner",
         "organization_name": business,
-    }, 201)["access_token"]
+    }, 201)
+    # Consume the real development mailbox code. No verification bypass or SMTP needed.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+    from read_local_mail import read
+    for attempt in range(50):
+        try:
+            code = read(email, "verify")
+            if code:
+                break
+        except FileNotFoundError:
+            pass
+        time.sleep(0.1)
+    else:
+        raise RuntimeError("Use a local development API with AUTH_MAIL_MODE=local.")
+    api.token = api.request("POST", "/auth/login", {
+        "email":email, "password":password, "email_code":code
+    })["access_token"]
     # Print immediately so a partially seeded workspace remains accessible.
     print(f"Email:    {email}\nPassword: {password}\nBusiness: {business}\n", flush=True)
     identity = api.request("GET", "/auth/me")

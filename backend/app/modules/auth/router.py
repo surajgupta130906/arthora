@@ -1,36 +1,64 @@
-from datetime import datetime
+import base64
+import re
+import secrets
+from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+import pyotp
+import qrcode
+from cryptography.fernet import Fernet
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, delete
+from qrcode.image.svg import SvgPathImage
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.modules.auth.dependencies import bearer, current_user
-from app.modules.auth.models import User, AuthSession
-from app.modules.auth.security import hash_password, verify_password, issue_session, token_digest
-from app.modules.organizations.models import Organization, Membership, MembershipRole
+from app.modules.auth.security import (
+    hash_password,
+    issue_session,
+    token_digest,
+    utc_now,
+    verify_password,
+)
+from app.modules.organizations.models import Membership, MembershipRole, Organization
+
+from . import mail
+from .controls import check_factor, device, limit, record
+from .models import AuthSession, Factor, MailCode, SecurityEvent, User
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 
 
-class Credentials(BaseModel):
+Password = Annotated[str, Field(min_length=12, max_length=128)]
+Code = Annotated[str, Field(max_length=32)]
+
+
+class Address(BaseModel):
     email: Annotated[str, Field(min_length=3, max_length=255)]
-    password: Annotated[str, Field(min_length=12, max_length=128)]
 
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: str) -> str:
         value = value.strip().lower()
-        if value.count("@") != 1 or any(c.isspace() for c in value):
+        if not re.fullmatch(r"[a-z0-9._%+'-]+@[a-z0-9.-]+", value):
             raise ValueError("Invalid email")
         local, domain = value.split("@")
         if not local or "." not in domain or domain.startswith(".") or domain.endswith("."):
             raise ValueError("Invalid email")
         return value
+
+
+class Credentials(Address):
+    password: Password
+
+
+class Login(Credentials):
+    email_code: Code = ""
+    factor_code: Code = ""
 
 
 class Registration(Credentials):
@@ -45,54 +73,331 @@ class Registration(Credentials):
         return value.strip()
 
 
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    expires_at: datetime
+@router.get("/me")
+def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    memberships = db.execute(
+        select(Membership, Organization)
+        .join(Organization, Organization.id == Membership.organization_id)
+        .where(Membership.user_id == user.id, Organization.is_active.is_(True))
+    ).all()
+    return {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "workspaces": [
+            {"id": org.id, "name": org.name, "role": member.role.value} for member, org in memberships
+        ],
+    }
 
 
-@router.post("/register", response_model=TokenResponse, status_code=201)
-def register(data: Registration, db: Session = Depends(get_db)):
-    user = User(email=data.email, full_name=data.full_name.strip(),
-                password_hash=hash_password(data.password), is_active=True)
-    org = Organization(name=data.organization_name.strip(), currency="INR",
-                       timezone="Asia/Kolkata", is_active=True)
-    try:
-        db.add_all([user, org])
-        db.flush()
-        db.add(Membership(user_id=user.id, organization_id=org.id, role=MembershipRole.OWNER))
-        token, expires = issue_session(db, user.id)
+class Challenge(BaseModel):
+    password: Password
+    factor_code: Code = ""
+
+
+class PasswordChange(Challenge):
+    new_password: Password
+
+
+class Reset(Address):
+    email_code: Code
+    new_password: Password
+    factor_code: Code = ""
+
+
+def session_hash(credentials):
+    return token_digest(credentials.credentials)
+
+
+def revoke(db, user, keep=None):
+    stmt = delete(AuthSession).where(AuthSession.user_id == user.id)
+    if keep:
+        stmt = stmt.where(AuthSession.token_hash != keep)
+    db.execute(stmt)
+
+
+def authorize(db, user, credentials, request, password):
+    limit(db, request, "settings", user.id)
+    locked = db.get(User, user.id, with_for_update=True, populate_existing=True)
+    session = db.scalar(
+        select(AuthSession.id)
+        .where(
+            AuthSession.user_id == user.id,
+            AuthSession.token_hash == session_hash(credentials),
+            AuthSession.expires_at > utc_now(),
+        )
+        .with_for_update()
+    )
+    if not session or not locked.is_active:
+        raise HTTPException(401, "Sign in again.")
+    if not verify_password(password, locked.password_hash):
+        record(db, locked, request, "Account change rejected")
         db.commit()
+        raise HTTPException(400, "Check your current password.")
+
+
+@router.post("/register", status_code=201)
+def register(data: Registration, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    limit(db, request, "register", data.email, 4)
+    user = User(
+        email=data.email, full_name=data.full_name, password_hash=hash_password(data.password), is_active=True
+    )
+    org = Organization(name=data.organization_name, currency="INR", timezone="Asia/Kolkata", is_active=True)
+    db.add_all([user, org])
+    try:
+        db.flush()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(409, "Unable to register with this email")
-    return TokenResponse(access_token=token, expires_at=expires)
-
-
-@router.post("/login", response_model=TokenResponse)
-def login(data: Credentials, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.email == data.email))
-    if not user or not user.is_active or not verify_password(data.password, user.password_hash):
-        raise HTTPException(401, "Invalid email or password")
-    token, expires = issue_session(db, user.id)
+        # Avoid disclosing whether the address is already registered.
+        return {"step": "verify"}
+    db.add(Membership(user_id=user.id, organization_id=org.id, role=MembershipRole.OWNER))
+    mail.send(db, tasks, user, "verify")
+    record(db, user, request, "Account registered")
     db.commit()
-    return TokenResponse(access_token=token, expires_at=expires)
+    return {"step": "verify"}
+
+
+@router.post("/login")
+def login(data: Login, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    limit(db, request, "login", data.email)
+    user = db.scalar(select(User).where(User.email == data.email).with_for_update())
+    valid = verify_password(
+        data.password, user.password_hash if user else "scrypt-v1:" + "00" * 16 + ":" + "00" * 64
+    )
+    if not user or not user.is_active or not valid:
+        if user:
+            record(db, user, request, "Failed sign-in")
+            db.commit()
+        raise HTTPException(401, "Invalid email or password")
+    if not user.email_verified_at:
+        if not data.email_code:
+            mail.send(db, tasks, user, "verify")
+            db.commit()
+            return {"step": "verify"}
+        mail.consume(db, user, "verify", data.email_code)
+        user.email_verified_at = utc_now()
+        revoke(db, user)
+        record(db, user, request, "Email verified")
+    factor = db.get(Factor, user.id, with_for_update=True)
+    if factor and factor.setup_expires is None:
+        if not data.factor_code:
+            db.commit()
+            return {"step": "factor"}
+        count = len(factor.recoveries)
+        if not check_factor(factor, data.factor_code):
+            record(db, user, request, "Failed two-factor sign-in")
+            db.commit()
+            raise HTTPException(400, "Invalid or already used code. Try the next code or a recovery code.")
+        if count != len(factor.recoveries):
+            record(db, user, request, "Recovery code used")
+    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.expires_at <= utc_now()))
+    token, expires = issue_session(db, user.id, device(request))
+    record(db, user, request, "Signed in")
+    db.commit()
+    return {"access_token": token, "token_type": "bearer", "expires_at": expires.isoformat() + "Z"}
+
+
+@router.post("/forgot-password", status_code=202)
+def forgot(data: Address, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    limit(db, request, "forgot", data.email, 4)
+    user = db.scalar(select(User).where(User.email == data.email, User.is_active.is_(True)).with_for_update())
+    if user:
+        mail.send(db, tasks, user, "reset")
+        record(db, user, request, "Password recovery requested")
+    db.commit()
+    return {"message": "If the account exists, a reset code will be sent."}
+
+
+def replace_password(db, user, password, request, action):
+    if verify_password(password, user.password_hash):
+        raise HTTPException(400, "Choose a different password.")
+    user.password_hash = hash_password(password)
+    revoke(db, user)
+    db.execute(delete(MailCode).where(MailCode.user_id == user.id))
+    db.execute(delete(Factor).where(Factor.user_id == user.id, Factor.setup_expires.is_not(None)))
+    record(db, user, request, action)
+    db.commit()
+
+
+@router.post("/reset-password", status_code=204)
+def reset_password(data: Reset, request: Request, db: Session = Depends(get_db)):
+    limit(db, request, "reset", data.email)
+    user = db.scalar(select(User).where(User.email == data.email, User.is_active.is_(True)).with_for_update())
+    mail.consume(db, user, "reset", data.email_code)
+    factor = db.get(Factor, user.id, with_for_update=True)
+    if factor and factor.setup_expires is None and not check_factor(factor, data.factor_code):
+        raise HTTPException(400, "Enter a fresh authenticator or recovery code.")
+    db.flush()
+    user.email_verified_at = user.email_verified_at or utc_now()
+    replace_password(db, user, data.new_password, request, "Password reset · all sessions revoked")
+
+
+@router.post("/change-password", status_code=204)
+def change_password(
+    data: PasswordChange,
+    request: Request,
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    authorize(db, user, credentials, request, data.password)
+    factor = db.get(Factor, user.id, with_for_update=True)
+    if factor and factor.setup_expires is None and not check_factor(factor, data.factor_code):
+        raise HTTPException(400, "Enter a fresh authenticator or recovery code.")
+    replace_password(db, user, data.new_password, request, "Password changed · all sessions revoked")
 
 
 @router.post("/logout", status_code=204)
-def logout(user: User = Depends(current_user),
-           credentials: HTTPAuthorizationCredentials = Depends(bearer),
-           db: Session = Depends(get_db)):
-    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id,
-                                        AuthSession.token_hash == token_digest(credentials.credentials)))
+def logout(
+    request: Request,
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    db.execute(
+        delete(AuthSession).where(
+            AuthSession.user_id == user.id, AuthSession.token_hash == session_hash(credentials)
+        )
+    )
+    record(db, user, request, "Signed out")
     db.commit()
 
 
-@router.get("/me")
-def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    memberships = db.execute(select(Membership, Organization).join(
-        Organization, Organization.id == Membership.organization_id).where(
-        Membership.user_id == user.id, Organization.is_active.is_(True))).all()
-    return {"id": user.id, "email": user.email, "full_name": user.full_name,
-            "workspaces": [{"id": org.id, "name": org.name, "role": member.role.value}
-                           for member, org in memberships]}
+def stamp(value):
+    return value.isoformat(timespec="seconds") + "Z" if value else None
+
+
+@router.get("/security")
+def overview(
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    factor = db.get(Factor, user.id)
+    enabled = bool(factor and factor.setup_expires is None)
+    sessions = db.scalars(
+        select(AuthSession)
+        .where(AuthSession.user_id == user.id, AuthSession.expires_at > utc_now())
+        .order_by(AuthSession.id.desc())
+    )
+    events = db.scalars(
+        select(SecurityEvent)
+        .where(SecurityEvent.user_id == user.id)
+        .order_by(SecurityEvent.id.desc())
+        .limit(20)
+    )
+    return dict(
+        verified=stamp(user.email_verified_at),
+        two_factor=enabled,
+        remaining=len(factor.recoveries) if enabled else 0,
+        sessions=[
+            dict(
+                id=s.id,
+                device=s.device or "Earlier session",
+                created=stamp(s.created_at),
+                expires=stamp(s.expires_at),
+                current=s.token_hash == session_hash(credentials),
+            )
+            for s in sessions
+        ],
+        events=[dict(id=e.id, action=e.action, device=e.device, at=stamp(e.created_at)) for e in events],
+    )
+
+
+@router.delete("/sessions/others", status_code=204)
+def sign_out_others(
+    request: Request,
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    revoke(db, user, session_hash(credentials))
+    record(db, user, request, "Other sessions signed out")
+    db.commit()
+
+
+@router.delete("/sessions/{session_id}", status_code=204)
+def remove_session(
+    session_id: int,
+    request: Request,
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    result = db.execute(
+        delete(AuthSession).where(
+            AuthSession.user_id == user.id,
+            AuthSession.id == session_id,
+            AuthSession.token_hash != session_hash(credentials),
+        )
+    )
+    if not result.rowcount:
+        raise HTTPException(404, "Other session not found.")
+    record(db, user, request, "Device signed out")
+    db.commit()
+
+
+@router.post("/factor/setup")
+def setup(
+    data: Challenge,
+    request: Request,
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    authorize(db, user, credentials, request, data.password)
+    factor = db.get(Factor, user.id, with_for_update=True)
+    if factor and factor.setup_expires is None:
+        raise HTTPException(409, "Two-factor authentication is already enabled.")
+    secret = pyotp.random_base32()
+    if not factor:
+        factor = Factor(user_id=user.id)
+        db.add(factor)
+    factor.encrypted_secret = Fernet(mail.key()).encrypt(secret.encode()).decode()
+    factor.setup_expires, factor.recoveries = utc_now() + timedelta(minutes=10), []
+    uri = pyotp.TOTP(secret).provisioning_uri(name=user.email, issuer_name="Arthora")
+    image = qrcode.make(uri, image_factory=SvgPathImage).to_string()
+    record(db, user, request, "Authenticator setup started")
+    db.commit()
+    return dict(secret=secret, qr="data:image/svg+xml;base64," + base64.b64encode(image).decode())
+
+
+@router.post("/factor/enable")
+def enable(
+    data: Challenge,
+    request: Request,
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    authorize(db, user, credentials, request, data.password)
+    factor = db.get(Factor, user.id, with_for_update=True)
+    if not factor or not factor.setup_expires or factor.setup_expires <= utc_now():
+        raise HTTPException(400, "Start authenticator setup again.")
+    factor.setup_expires = None
+    if not check_factor(factor, data.factor_code):
+        raise HTTPException(400, "Invalid authenticator code.")
+    codes = [secrets.token_hex(8).upper() for _ in range(8)]
+    factor.recoveries = [token_digest(code) for code in codes]
+    revoke(db, user, session_hash(credentials))
+    record(db, user, request, "Two-factor authentication enabled")
+    db.commit()
+    return {"codes": codes}
+
+
+@router.post("/factor/disable", status_code=204)
+def disable(
+    data: Challenge,
+    request: Request,
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    authorize(db, user, credentials, request, data.password)
+    factor = db.get(Factor, user.id, with_for_update=True)
+    if not check_factor(factor, data.factor_code):
+        raise HTTPException(400, "Enter a fresh authenticator or recovery code.")
+    db.delete(factor)
+    revoke(db, user, session_hash(credentials))
+    record(db, user, request, "Two-factor authentication disabled")
+    db.commit()
