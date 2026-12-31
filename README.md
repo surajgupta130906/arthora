@@ -6,6 +6,14 @@ The current local development checkpoint is documented in
 [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md). Full scope is in
 [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
+## Iteration 7.1 · Email links and local inbox
+
+Branch `feature/iteration-7-1` adds verification and password reset links,
+a self-refreshing local inbox, resend countdown, browser and password
+notifications, and multipart SMTP delivery with bounded retries.
+The Iteration 7 schema `f71ac02e86bd` and dependencies are unchanged.
+[Windows setup, inbox and SMTP checks](docs/ITERATION_7_1.md)
+
 ## Iteration 7 · Account security
 
 Branch `feature/iteration-7` introduces email verification before private

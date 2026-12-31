@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-os.environ.update(APP_ENV="test", AUTH_MAIL_MODE="local", AUTH_SECRET_KEY="")
+os.environ.update(APP_ENV="test", AUTH_APP_URL="http://localhost:5173", AUTH_MAIL_MODE="local", AUTH_SECRET_KEY="")
 os.environ["DB_NAME"] = "test"
 os.environ["DB_USER"] = "test"
 os.environ["DB_PASSWORD"] = "test"

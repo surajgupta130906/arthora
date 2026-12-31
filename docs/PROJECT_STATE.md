@@ -5,6 +5,14 @@ See REQUIREMENTS.md. Preferred completion as early as feasible, with 31 December
 2026 as a target and a one-week buffer. No requirements are removed for the date.
 College alignment is deferred. No production deployment has been changed.
 
+## Iteration 7.1 · Email links and local inbox
+
+Branch `feature/iteration-7-1` adds verification and password reset links,
+a self-refreshing local inbox, resend countdown, browser and password
+notifications, and multipart SMTP delivery with bounded retries.
+The Iteration 7 schema `f71ac02e86bd` and dependencies are unchanged.
+[Windows setup, inbox and SMTP checks](ITERATION_7_1.md)
+
 ## Iteration 7 · Account security
 
 Branch `feature/iteration-7` introduces email verification before private

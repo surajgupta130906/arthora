@@ -1,5 +1,5 @@
-import { useRef, useState, type FormEvent } from "react";
-import { ArrowRight } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowRight, Inbox } from "lucide-react";
 import { workspaceClient } from "../services/workspaceApi";
 import { ProgressButton } from "./MotionControls";
 import "./AccountSecurity.css";
@@ -36,9 +36,29 @@ export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:
   const [error,fail]=useState("");
   const [message,inform]=useState(notice);
   const password=useRef("");
+  const [localMail,setLocalMail]=useState(false);
+  const [remaining,setRemaining]=useState(0);
+  const [deadline,setDeadline]=useState(0);
+  const [otp,setOtp]=useState("");
+  useEffect(()=>{
+    if (!deadline) return;
+    const timer=window.setInterval(()=>{
+      const seconds=Math.max(0, Math.ceil((deadline-Date.now())/1000));
+      setRemaining(seconds);
+      if(!seconds) window.clearInterval(timer);
+    },500);
+    return ()=>window.clearInterval(timer);
+  },[deadline]);
+  function delivery(local:boolean){
+    setLocalMail(local);
+    setDeadline(Date.now()+60000);
+    setRemaining(60);
+    setOtp("");
+  }
   const api=workspaceClient("");
   function go(next:Screen,text=""){
     if(next!=="verify" && next!=="factor") password.current="";
+    if(next!=="verify" && next!=="reset"){setDeadline(0);setOtp("");}
     change(next); fail(""); inform(text);
   }
   async function submit(e:FormEvent<HTMLFormElement>){
@@ -49,7 +69,8 @@ export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:
     wait(true); fail(""); inform("");
     try {
       if(screen==="forgot"){
-        await api.post("/auth/forgot-password",{email});
+        const result=await api.post("/auth/forgot-password",{email});
+        delivery(result.headers["x-arthora-mail"]==="local");
         go("reset"); return;
       }
       if(screen==="reset"){
@@ -57,8 +78,9 @@ export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:
         go("login","Password reset. Sign in again on each device."); return;
       }
       if(screen==="login" || screen==="register") password.current=form.password;
-      const {data}=await api.post(screen==="register"?"/auth/register":"/auth/login",
+      const {data,headers}=await api.post(screen==="register"?"/auth/register":"/auth/login",
         {...form,email,password:password.current});
+      if(data.step==="verify") delivery(headers["x-arthora-mail"]==="local");
       if(data.step==="verify" || data.step==="factor"){go(data.step);return;}
       if(!data.access_token) throw new Error("Missing session");
       password.current="";
@@ -66,6 +88,7 @@ export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:
     } catch(err){fail(errorMessage(err));}finally{wait(false);}
   }
   async function resend(){
+    if(busy || remaining>0) return;
     wait(true); fail(""); inform("");
     try {
       if(screen==="reset") await api.post("/auth/forgot-password",{email});
@@ -74,7 +97,8 @@ export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:
         if(data.access_token){signedIn(data.access_token);return;}
         if(data.step==="factor"){go("factor");return;}
       }
-      inform("Check your latest email. A new code can be sent once a minute.");
+      delivery(localMail);
+      inform("Use the newest message. Earlier links and codes expire when replaced.");
     }catch(err){fail(errorMessage(err));}finally{wait(false);}
   }
   const code=screen==="verify" || screen==="reset";
@@ -83,8 +107,16 @@ export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:
       <div className="ws-mark"><img src="/arthora.svg" alt=""/> ARTHORA</div>
       <h1>{opening?"Opening workspace":screens[screen][0]}</h1>
       {!opening && <>
-        {code?<p>{screen==="reset"?"If an account exists, check":"Check"} <b>{email}</b> for an 8-digit code. It expires in 10 minutes.
-          {screen==="verify" && " Already registered? Return to sign in."}</p>:
+        {code?<div className="mail-guidance">
+          <p>{screen==="reset"?"If an account exists, check":"Check"} {localMail?"the local inbox for ":"your inbox at "}
+            <b>{email}</b>. Use the link or enter the 8-digit code within 10 minutes.</p>
+          {localMail && <aside className="mail-local">
+            <strong><Inbox size={17}/> Local testing</strong>
+            <span>In File Explorer, open <b>backend → .auth-local → inbox.html</b>.
+            Bookmark it in this browser for future codes. No email leaves your computer.</span>
+          </aside>}
+          {screen==="verify" && <small>Already have an account? Return to sign in.</small>}
+        </div>:
           <p>{screen==="factor"?"Open your authenticator app. Each code works once. If you just used one, wait for the next code.":
             screen==="forgot"?"Enter the email address you use for Arthora.":"Manage cash, upcoming payments and business decisions in one place."}</p>}
         {message && <p role="status">{message}</p>}
@@ -100,12 +132,18 @@ export default function AuthEntry({opening,onBack,signedIn,notice,errorMessage}:
             <label>Business name<input name="organization_name" maxLength={150} required/></label>
           </>}
           {code && <label>Email code<input name="email_code" className="auth-otp" inputMode="numeric" pattern="[0-9]{8}"
-            autoComplete="one-time-code" maxLength={8} required/></label>}
+            autoComplete="one-time-code" value={otp} maxLength={8} required
+            placeholder="00000000" onChange={e=>setOtp(e.target.value.replace(/[^0-9]/g,"").slice(0,8))}
+            onPaste={e=>{
+              const digits=e.clipboardData.getData("text").replace(/[\s-]/g,"");
+              if(/^[0-9]{8}$/.test(digits)){e.preventDefault();setOtp(digits);}
+            }}/></label>}
           {screen==="reset" && <><NewPassword/><FactorInput optional/></>}
           {screen==="factor" && <FactorInput/>}
           <ProgressButton busy={busy} pending="Checking…">{screens[screen][1]} <ArrowRight size={16}/></ProgressButton>
         </form>
-        {code && <button className="ws-link" onClick={resend} disabled={busy}>Resend email code</button>}
+        {code && <button className="ws-link" onClick={resend} disabled={busy || remaining>0}>
+          {remaining>0 ? `Resend available in ${remaining}s` : "Resend email code"}</button>}
         {screen==="login" && <button className="ws-link" onClick={()=>go("forgot")} disabled={busy}>Forgot password?</button>}
         <button className="ws-link" disabled={busy} onClick={()=>go(screen==="login"?"register":"login")}>
           {screen==="login"?"New business? Create an account":"Back to sign in"}</button>

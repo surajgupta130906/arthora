@@ -236,7 +236,7 @@ def test_smtp_delivery_uses_tls_before_login_and_never_returns_code(workspace_cl
     assert [x[0] for x in smtp.method_calls] == ["starttls", "login", "send_message"]
     msg = smtp.send_message.call_args.args[0]
     assert msg["To"] == EMAIL and msg["From"] == "sender@example.com"
-    code = msg.get_content().split()[1]
+    code = msg.get_body(preferencelist=("plain",)).get_content().split()[1]
     assert len(code) == 8 and code.isdigit() and code not in result.text
     assert not mail.mailbox(EMAIL, "verify").exists()
     assert "access_token" in sign(c, email_code=code).json()

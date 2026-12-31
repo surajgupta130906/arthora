@@ -7,7 +7,14 @@ from typing import Annotated
 import pyotp
 import qrcode
 from cryptography.fernet import Fernet
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+)
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field, field_validator
 from qrcode.image.svg import SvgPathImage
@@ -137,7 +144,13 @@ def authorize(db, user, credentials, request, password):
 
 
 @router.post("/register", status_code=201)
-def register(data: Registration, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def register(
+    data: Registration,
+    request: Request,
+    response: Response,
+    tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     limit(db, request, "register", data.email, 4)
     user = User(
         email=data.email, full_name=data.full_name, password_hash=hash_password(data.password), is_active=True
@@ -148,17 +161,21 @@ def register(data: Registration, request: Request, tasks: BackgroundTasks, db: S
         db.flush()
     except IntegrityError:
         db.rollback()
+        mail.mark_browser(response, data.email, 0)
         # Avoid disclosing whether the address is already registered.
         return {"step": "verify"}
     db.add(Membership(user_id=user.id, organization_id=org.id, role=MembershipRole.OWNER))
     mail.send(db, tasks, user, "verify")
+    mail.mark_browser(response, user.email, user.id)
     record(db, user, request, "Account registered")
     db.commit()
     return {"step": "verify"}
 
 
 @router.post("/login")
-def login(data: Login, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def login(
+    data: Login, request: Request, response: Response, tasks: BackgroundTasks, db: Session = Depends(get_db)
+):
     limit(db, request, "login", data.email)
     user = db.scalar(select(User).where(User.email == data.email).with_for_update())
     valid = verify_password(
@@ -171,10 +188,12 @@ def login(data: Login, request: Request, tasks: BackgroundTasks, db: Session = D
         raise HTTPException(401, "Invalid email or password")
     if not user.email_verified_at:
         if not data.email_code:
+            mail.mark_browser(response, user.email, user.id)
             mail.send(db, tasks, user, "verify")
             db.commit()
             return {"step": "verify"}
         mail.consume(db, user, "verify", data.email_code)
+        tasks.add_task(mail.clear_local, user.email, "verify", data.email_code)
         user.email_verified_at = utc_now()
         revoke(db, user)
         record(db, user, request, "Email verified")
@@ -192,6 +211,7 @@ def login(data: Login, request: Request, tasks: BackgroundTasks, db: Session = D
             record(db, user, request, "Recovery code used")
     db.execute(delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.expires_at <= utc_now()))
     token, expires = issue_session(db, user.id, device(request))
+    mail.recognize(request, response, tasks, user, device(request))
     record(db, user, request, "Signed in")
     db.commit()
     return {"access_token": token, "token_type": "bearer", "expires_at": expires.isoformat() + "Z"}
@@ -219,22 +239,70 @@ def replace_password(db, user, password, request, action):
     db.commit()
 
 
+class MailLink(BaseModel):
+    token: Annotated[str, Field(min_length=1, max_length=1500)]
+
+
+class LinkReset(MailLink):
+    new_password: Password
+    factor_code: Code = ""
+
+
+def link_owner(data, purpose, request, db):
+    user_id, email, code = mail.read_link(data.token, purpose)
+    if purpose == "verify":
+        mail.check_browser(request, email, user_id)
+    limit(db, request, purpose, email)
+    user = db.scalar(
+        select(User)
+        .where(User.id == user_id, User.email == email, User.is_active.is_(True))
+        .with_for_update()
+    )
+    mail.consume(db, user, purpose, code, from_link=True)
+    return user, code
+
+
+@router.post("/verify-link", status_code=204)
+def verify_link(data: MailLink, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    user, code = link_owner(data, "verify", request, db)
+    if user.email_verified_at:
+        raise HTTPException(400, "This email is already verified. Sign in again.")
+    user.email_verified_at = utc_now()
+    revoke(db, user)
+    record(db, user, request, "Email verified by link")
+    db.commit()
+    tasks.add_task(mail.clear_local, user.email, "verify", code)
+
+
+@router.post("/reset-link", status_code=204)
+def reset_link(data: LinkReset, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    user, code = link_owner(data, "reset", request, db)
+    finish_reset(db, user, data, request, tasks, code)
+
+
 @router.post("/reset-password", status_code=204)
-def reset_password(data: Reset, request: Request, db: Session = Depends(get_db)):
+def reset_password(data: Reset, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db)):
     limit(db, request, "reset", data.email)
     user = db.scalar(select(User).where(User.email == data.email, User.is_active.is_(True)).with_for_update())
     mail.consume(db, user, "reset", data.email_code)
+    finish_reset(db, user, data, request, tasks, data.email_code)
+
+
+def finish_reset(db, user, data, request, tasks, code):
     factor = db.get(Factor, user.id, with_for_update=True)
     if factor and factor.setup_expires is None and not check_factor(factor, data.factor_code):
         raise HTTPException(400, "Enter a fresh authenticator or recovery code.")
     db.flush()
     user.email_verified_at = user.email_verified_at or utc_now()
     replace_password(db, user, data.new_password, request, "Password reset · all sessions revoked")
+    tasks.add_task(mail.clear_local, user.email, "reset", code)
+    tasks.add_task(mail.deliver, user.email, "password", device(request))
 
 
 @router.post("/change-password", status_code=204)
 def change_password(
     data: PasswordChange,
+    tasks: BackgroundTasks,
     request: Request,
     user: User = Depends(current_user),
     credentials: HTTPAuthorizationCredentials = Depends(bearer),
@@ -245,6 +313,7 @@ def change_password(
     if factor and factor.setup_expires is None and not check_factor(factor, data.factor_code):
         raise HTTPException(400, "Enter a fresh authenticator or recovery code.")
     replace_password(db, user, data.new_password, request, "Password changed · all sessions revoked")
+    tasks.add_task(mail.deliver, user.email, "password", device(request))
 
 
 @router.post("/logout", status_code=204)

@@ -15,3 +15,9 @@
 .recovery-list { width:100%; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); }
 .auth-security code { font-size:14px; letter-spacing:.04em; user-select:all; }
 @media print { .ws-auth,.auth-security { display:none!important; } }
+.mail-guidance {display:grid;gap:12px;font-size:15px}
+.mail-guidance small,.ws-auth .ws-link:disabled {color:var(--muted)}
+.mail-local {display:grid;gap:6px;padding:14px 16px;border:1px solid var(--border);background:var(--tint);border-radius:12px;line-height:1.55;font-size:13px}
+.mail-local strong {display:flex;align-items:center;gap:8px;color:var(--accent-text)}
+.ws-auth .ws-link:disabled {text-decoration:none;cursor:default;font-variant-numeric:tabular-nums}
+.ws-auth .ws-auth-card {min-width:0}

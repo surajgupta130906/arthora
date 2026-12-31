@@ -1,6 +1,9 @@
 # Iteration 7 · Account security
 
-This branch requires a database upgrade. It preserves your financial records,
+For the current browser inbox, email links and SMTP settings, see
+[Iteration 7.1](ITERATION_7_1.md). There is no further migration from 7 to 7.1.
+
+Upgrading from 6.x requires a database upgrade. It preserves your financial records,
 workspace memberships and passwords. Previously unverified accounts must verify
 on their next sign-in. The public fictional demo remains separate. Private
 workspaces still use revocable 12-hour bearer sessions.
@@ -109,8 +112,7 @@ $email = Read-Host "Arthora account email"
 Enter the eight digits in Arthora, including leading zeros. Local mode writes
 to the private development mailbox on this machine. No email account is
 needed. Codes expire in 10 minutes, stop working after five wrong attempts
-and can be resent once a minute. The local reader can show a used code until
-it expires. The server enforces single use.
+and can be resent once a minute. The server enforces single use. Iteration 7.1 also clears used local codes.
 
 For **Forgot password**, first request a reset through the page, then run
 this command from the same third terminal for that account.
@@ -153,7 +155,8 @@ simulated email delivery.
 ## Deployment checks still required
 
 - Use HTTPS, explicit `APP_ENV=staging` or `production`, database TLS
-  (`DB_SSL=true` and the appropriate CA), and `AUTH_MAIL_MODE=smtp`. Local
+  (`DB_SSL=true` and the appropriate CA), `AUTH_MAIL_MODE=smtp` and a trusted
+  HTTPS `AUTH_APP_URL`. Local
   delivery is only for an isolated development machine.
 - Set a stable private Fernet `AUTH_SECRET_KEY` shared by all workers in the
   secret manager. Generate it once with `Fernet.generate_key()` from

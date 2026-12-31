@@ -43,6 +43,12 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+    if (
+        request.url.path.startswith("/api/v1/auth/")
+        and settings.AUTH_MAIL_MODE == "local"
+        and settings.APP_ENV in ("development", "test")
+    ):
+        response.headers["X-Arthora-Mail"] = "local"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"

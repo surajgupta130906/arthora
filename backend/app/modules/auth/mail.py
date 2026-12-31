@@ -2,19 +2,23 @@
 
 import hashlib
 import hmac
+import json
 import logging
 import os
 import secrets
 import smtplib
 import ssl
+import time
 from datetime import timedelta
 from email.message import EmailMessage
 
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
 
 from app.core.config import BASE_DIR, settings
 
+from . import local_inbox
+from .messages import render
 from .models import MailCode
 from .security import token_digest, utc_now
 
@@ -46,30 +50,110 @@ def mailbox(email, purpose):
     return LOCAL / (token_digest(email) + "-" + purpose + ".txt")
 
 
-def deliver(email, purpose, code):
+def seal(*fields):
+    return Fernet(key()).encrypt(json.dumps(fields).encode()).decode()
+
+
+def unseal(value, ttl):
     try:
-        if settings.AUTH_MAIL_MODE == "local" and settings.APP_ENV in ("development", "test"):
-            LOCAL.mkdir(mode=0o700, exist_ok=True)
-            with os.fdopen(
-                os.open(mailbox(email, purpose), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w"
-            ) as f:
-                f.write(code)
-            return
-        msg = EmailMessage()
-        action = "verify your email" if purpose == "verify" else "reset your password"
-        msg["From"], msg["To"] = settings.SMTP_FROM, email
-        msg["Subject"] = "Arthora · Code to " + action
-        msg.set_content(
-            f"Use {code} to {action} in Arthora within 10 minutes. "
-            "Do not share this code. If you did not request it, ignore this email."
+        return json.loads(Fernet(key()).decrypt(value.encode(), ttl=ttl))
+    except (InvalidToken, ValueError):
+        return []
+
+
+def read_link(token, purpose):
+    fields = unseal(token, 600)
+    if not isinstance(fields, list) or len(fields) != 5 or fields[:2] != ["mail-link", purpose]:
+        raise HTTPException(400, "This link is invalid or expired. Request a new email.")
+    return fields[2:]
+
+
+def cookie(response, name, value, age):
+    response.set_cookie(
+        name,
+        value,
+        max_age=age,
+        httponly=True,
+        secure=settings.AUTH_APP_URL.lower().startswith("https://"),
+        samesite="lax",
+        path="/api/v1/auth",
+    )
+
+
+def mark_browser(response, email, user_id):
+    # Same cookie shape on duplicate registration. Only the correct password can
+    # obtain a marker tied to an existing user. A link alone cannot activate them.
+    cookie(response, "arthora-check-" + token_digest(email)[:16], seal("check", user_id), 600)
+
+
+def check_browser(request, email, user_id):
+    value = request.cookies.get("arthora-check-" + token_digest(email)[:16], "")
+    if unseal(value, 600) != ["check", user_id]:
+        raise HTTPException(
+            400, "Open the link in the browser where you started, or enter the email code there."
         )
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=12) as smtp:
-            smtp.starttls(context=ssl.create_default_context())
-            if settings.SMTP_USERNAME:
-                smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD.get_secret_value())
-            smtp.send_message(msg)
-    except (OSError, smtplib.SMTPException, ValueError):
-        logging.getLogger(__name__).error("Account email delivery failed. Check mail configuration.")
+
+
+def recognize(request, response, tasks, user, label):
+    # Recognition only suppresses duplicate alerts. It never authorizes a request.
+    name = "arthora-device-" + token_digest(user.email)[:16]
+    age = 90 * 86400
+    expected = ["browser", user.id, label]
+    if unseal(request.cookies.get(name, ""), age) != expected:
+        tasks.add_task(deliver, user.email, "device", label)
+    cookie(response, name, seal(*expected), age)
+
+
+def deliver(email, purpose, value, user_id=None):
+    url = None
+    if purpose in ("verify", "reset"):
+        token = seal("mail-link", purpose, user_id, email, value)
+        url = f"{settings.AUTH_APP_URL.rstrip('/')}/#arthora-{purpose}={token}"
+    subject, plain, html = render(purpose, value, url)
+    if settings.AUTH_MAIL_MODE == "local":
+        if settings.APP_ENV in ("development", "test"):
+            try:
+                local_inbox.store(LOCAL, email, purpose, value if url else None, html)
+            except OSError:
+                logging.getLogger(__name__).error("Local inbox unavailable. Check folder permissions.")
+        return
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = settings.SMTP_FROM, email, subject
+    msg.set_content(plain)
+    msg.add_alternative(html, subtype="html")
+    # Retries run after the HTTP response. Never log the server reply or message.
+    for attempt, delay in enumerate((0, 2, 8), 1):
+        if delay:
+            time.sleep(delay)
+        try:
+            with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=12) as smtp:
+                smtp.starttls(context=ssl.create_default_context())
+                if settings.SMTP_USERNAME:
+                    smtp.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD.get_secret_value())
+                smtp.send_message(msg)
+            return
+        except (OSError, smtplib.SMTPException, ValueError) as exc:
+            permanent = isinstance(
+                exc, (ValueError, ssl.SSLCertVerificationError, smtplib.SMTPNotSupportedError)
+            )
+            if isinstance(exc, smtplib.SMTPResponseException):
+                permanent = exc.smtp_code >= 500
+            if isinstance(exc, smtplib.SMTPRecipientsRefused):
+                permanent = all(status >= 500 for status, _ in exc.recipients.values())
+            if permanent or attempt == 3:
+                logging.getLogger(__name__).error(
+                    "Account email delivery failed after %d attempt(s). Check SMTP settings.", attempt
+                )
+                return
+            logging.getLogger(__name__).warning("Temporary SMTP failure. Retrying account email.")
+
+
+def clear_local(email, purpose, code):
+    if settings.AUTH_MAIL_MODE == "local" and settings.APP_ENV in ("development", "test"):
+        try:
+            local_inbox.discard(LOCAL, email, purpose, code)
+        except OSError:
+            logging.getLogger(__name__).warning("Could not remove a used local message.")
 
 
 def send(db, tasks, user, purpose):
@@ -81,16 +165,20 @@ def send(db, tasks, user, purpose):
         row = MailCode(user_id=user.id, purpose=purpose)
         db.add(row)
     code = f"{secrets.randbelow(100_000_000):08}"
+    # Do not reissue the previous code, even on a random collision.
+    while row.digest and hmac.compare_digest(row.digest, signature(user.id, purpose, code)):
+        code = f"{secrets.randbelow(100_000_000):08}"
     row.digest, row.expires_at, row.attempts = signature(user.id, purpose, code), now + LIFETIME, 0
-    tasks.add_task(deliver, user.email, purpose, code)
+    tasks.add_task(deliver, user.email, purpose, code, user.id)
 
 
-def consume(db, user, purpose, code):
+def consume(db, user, purpose, code, *, from_link=False):
     row = db.get(MailCode, (user.id, purpose), with_for_update=True) if user else None
     if row and row.expires_at > utc_now() and row.attempts < 5:
         if hmac.compare_digest(row.digest, signature(user.id, purpose, code)):
             db.delete(row)
             return
-        row.attempts += 1
-        db.commit()
+        if not from_link:
+            row.attempts += 1
+            db.commit()
     raise HTTPException(400, "Invalid or expired code. Request a new one if needed.")

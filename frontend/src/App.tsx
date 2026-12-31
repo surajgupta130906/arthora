@@ -85,8 +85,8 @@ interface Workspace {
   forecast: Forecast;
 }
 
-export default function App() {
-  const [workspaceMode, setWorkspaceMode] = useState(false);
+export default function App({ initialWorkspace = false }: { initialWorkspace?: boolean }) {
+  const [workspaceMode, setWorkspaceMode] = useState(initialWorkspace);
   const [entered, setEntered] = useState(false);
   const [dark, setDark] = useState(
     () => localStorage.getItem("theme") !== "light"
